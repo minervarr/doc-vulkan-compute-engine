@@ -1,0 +1,60 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Building and Testing}\label{ch:building}
+
+\section{For a Person Using an Application That Contains the Library}
+
+vk\_compute is a library, not an application, so an ordinary computer user does not install it on its own: it arrives inside the applications that use it.
+
+\begin{itemize}
+  \item The computer needs a graphics driver with Vulkan support. On most Linux systems this is already the case; the application says so if it is not.
+  \item Nothing has to be configured. If no usable GPU exists, vk\_compute reports that it is unavailable and the application decides what to do (a well-behaved application falls back to the processor).
+  \item The first time a kernel is used, the library stores a small \emph{pipeline cache} file in the user's cache folder (\texttt{\$XDG\_CACHE\_HOME/vk\_compute} or \texttt{\textasciitilde/.cache/vk\_compute}). It makes later starts faster and can be deleted at any time. The environment variable \texttt{VKC\_CACHE\_DIR} moves it.
+\end{itemize}
+
+\section{For a Programmer: Requirements}
+
+A C++20 compiler, CMake 3.22 or newer, Ninja, the Vulkan header files (on Arch Linux the \texttt{vulkan-headers} package), and \texttt{glslc} from the shader tools. If \texttt{glslc} is missing the library still builds, without embedded kernels. The Vulkan loader is needed only to run, not to build. For the formal proofs, the Lean toolchain with \texttt{lake} (Section~\ref{sec:leancheck}) is needed; without it that check is skipped.
+
+\section{Build and Run the Tests}
+
+The project is split in three sibling repositories (\texttt{src\_VkCompute}, \texttt{test\_VkCompute}, \texttt{doc\_VkCompute}). From the folder that contains the three, configure from the test repository; it finds the engine and the documentation as siblings (override with \texttt{-DVKC\_SRC\_DIR=} and \texttt{-DVKC\_DOC\_DIR=}):
+
+\begin{verbatim}
+cd test_VkCompute
+cmake --preset linux-debug
+ninja -C build/linux_debug check
+\end{verbatim}
+
+The target \texttt{check} builds and runs the 14 test programs (the other two registered tests, the meta tests, are not programs of \texttt{check}) one after the other. They are plain \texttt{assert} programs with no framework (each file undefines \texttt{NDEBUG}, so the assertions are active in release builds as well). The same programs are also registered with CTest, so that they can be run one by one or selected by name:
+
+\begin{verbatim}
+ctest --test-dir build/linux_debug --output-on-failure
+ctest --test-dir build/linux_debug -R '^vkc_memory_test$'
+\end{verbatim}
+
+A release build uses the preset \texttt{linux-release}. The options \texttt{VKC\_BUILD\_TESTS} and \texttt{VKC\_BUILD\_TOOLS} switch the tests and the tools off. When vk\_compute is built as a sub-project of another one (\texttt{add\_subdirectory}), only the library is built.
+
+\section{How a Skipped Test Shows}\label{sec:skips}
+
+A GPU test that finds no usable device prints a line that contains the word \texttt{SKIPPED} and exits with status 0. CTest has the property \texttt{SKIP\_RETURN\_CODE} set to 77 on every test, which is the convention of the other engines of the workspace, but \emph{no test of this library exits with 77 today}, so CTest shows a skipped test as \emph{Passed}. The reference run (Section~\ref{sec:lastrun}) therefore does not rely on the exit status: it searches the output for the word. Changing the tests to exit with 77 is listed as open work in Chapter~\ref{ch:decisions}.
+
+\section{Known Behaviours of the Test Suite}
+
+The \texttt{vkc\_fft\_test} compares $2^{24}$-point transforms with a \texttt{long double} reference on the processor. Its reference computes each stage's twiddle factors once and the test is compiled with optimization even in a debug build; it takes about 40~s. The \texttt{vkc\_realtime\_test} measures timing against a ring and asserts that nearly all periods are consumed; when the machine is busy with other heavy work (video encoding, indexing) the GPU latency rises and this test can fail without a code fault. Run it on an idle machine. The tests that use two GPUs take the time of both: \texttt{vkc\_blocks\_test} took 43~s on the reference host.
+
+\section{The Reference Run}\label{sec:lastrun}
+
+The full run of all 16 registered tests (14 test programs and the 2 meta tests) is saved in \texttt{docs/baseline/ctest\_E5.txt}, with its header: time in UTC, host, GPUs, commit and flags. The run that ended at 2026-12-24T07:22:35Z (about 134~s of test time, started near 07:20:21Z) passed 16 of 16 tests; none was skipped as a whole. The verbose run of 07:03:17Z, with the detail lines of each test, is kept in the same file. Because the Intel UHD has no 64-bit floats, the double-precision parts of three tests ran on the RTX 3050 only; the file says so.
+
+\section{Checking the Catalogue and the Proofs}\label{sec:leancheck}
+
+Two scripts are registered as the last two CTest tests, \texttt{vkc\_catalog\_check} and \texttt{vkc\_lean\_proofs}, so that a plain \texttt{ctest} also runs them. \texttt{python3 -I tools/check\_test\_catalog.py} (in \texttt{test\_VkCompute}; it reads this catalogue from \texttt{doc\_VkCompute}) fails when a registered test is missing from Chapter~\ref{ch:catalogue}, or when that chapter names a test of the form \texttt{vkc\_*\_test} that is not registered; it prints \texttt{test catalogue ok: 16 tests}. \texttt{sh tools/lean\_check.sh [project\_dir]} (in \texttt{test\_VkCompute}) builds the Lean project in \texttt{doc\_VkCompute/proofs/} (or the given folder) and fails on a build error, on any \texttt{sorry}, on \texttt{native\_decide} or \texttt{bv\_decide}, on any axiom outside \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}, and when no axiom line is printed; it re-elaborates every file, so a cached build cannot hide a problem. It exits with 77 when \texttt{lake} is not installed, and the test then shows as skipped.
+
+\section{Building the Manual}
+
+\begin{verbatim}
+cp -r docs/manual /some/work/folder/manual
+cd /some/work/folder/manual && latexmk
+\end{verbatim}
+
+The result is \texttt{build/main.pdf}. The configuration \texttt{latexmkrc} uses LuaLaTeX and biber and finds the apa7x class in the sibling repository \texttt{latexApaSeveTemplate}. A build must end with no apa7x warning, no undefined reference or citation and no overfull box. Compile in a copy: the \texttt{build/} folder is ignored by git but can be large.

@@ -1,0 +1,87 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Decisions and Limits}\label{ch:decisions}
+
+\section{Why the Library Exists Once Per Project}\label{sec:once}
+
+On 2026-12-24 the author asked that every Vulkan application of the workspace use \emph{one} copy of the shared pieces: the canvas library, the font engine and vk\_compute. The three folders now exist once, next to each other, and the eleven applications find them as sibling folders through the CMake cache variables \texttt{VK\_CANVAS\_DIR}, \texttt{FONT\_ENGINE\_DIR} and \texttt{VKC\_DIR}; every nested submodule and private clone was deleted. The reasons, as far as the project records show them, are these.
+
+\begin{itemize}
+  \item \textbf{A fix reaches every application.} A defect found in one application is fixed once. The clearest case is the commit \texttt{d965741} of 2026-12-24: on a Vulkan 1.1 instance the functions \texttt{vkGetSemaphoreCounterValue}, \texttt{vkWaitSemaphores} and \texttt{vkGetBufferDeviceAddress} are now looked up by their KHR names. The defect showed up in the Manito application on the Intel GPU as a null pointer, and with a single copy the repair is already in every other application.
+  \item \textbf{One device per process.} A process that renders and computes should not open two Vulkan instances for the same GPU. The library can adopt the instance, device and queue of the host (Section~\ref{sec:import}), which is only meaningful if the host and the library agree on one definition of the interface; two different copies of the library in one process would not.
+  \item \textbf{The engine enforces it.} The font engine does not accept a copy of vk\_compute inside its own tree, nor two different copies reached by two paths; it stops the configuration and names the paths. Its test \texttt{vfe\_vkc\_discovery\_test} checks those messages. Nothing found is not an error: the engine falls back to the processor.
+  \item \textbf{Less to keep equal.} The pipeline cache, the advisories and the tested behaviour are those of one source tree; the proofs and the test catalogue of this manual describe that one tree.
+\end{itemize}
+
+The author's stated goal, ``all projects with the latest version,'' is the motive; the technical reasons above are those that the project's own notes support, and the second one is an engineering argument and not a measured result. The price is that an application folder alone no longer builds: it needs its siblings, and this was declared when the change was made. The library is still optional for a consumer (next section).
+
+\section{Using vk\_compute From Another Project}\label{sec:other}
+
+A consumer locates the library with the CMake cache variable \texttt{VKC\_DIR}, whose default is \texttt{\$\{CMAKE\_SOURCE\_DIR\}/../vk\_compute}. The dependency is \emph{optional}: if the folder is absent, or the Vulkan headers are missing, the consumer's configure step still succeeds, the build still succeeds, and the GPU feature falls back to the processor. The reason is that an application must still build and run on a machine without a GPU or without the library checkout.
+
+The file \texttt{cmake/vk\_compute\_optional.cmake} provides two functions. \texttt{vkc\_use\_optional(<out>)} adds vk\_compute with \texttt{add\_subdirectory} when it can be built, with its tests and tools switched off, and sets \texttt{<out>} to \texttt{ON}; otherwise it prints a status message and sets \texttt{<out>} to \texttt{OFF}. \texttt{vkc\_link\_optional(<target>)} links \texttt{vkc} to the target and defines \texttt{VKC\_AVAILABLE=1} when the library is present. A consumer's \texttt{CMakeLists.txt} contains:
+
+\begin{verbatim}
+set(VKC_DIR "${CMAKE_SOURCE_DIR}/../vk_compute"
+    CACHE PATH "vk_compute (optional)")
+if(EXISTS "${VKC_DIR}/cmake/vk_compute_optional.cmake")
+  include("${VKC_DIR}/cmake/vk_compute_optional.cmake")
+endif()
+if(NOT COMMAND vkc_use_optional)          # library absent: no-op stand-ins
+  function(vkc_use_optional out)
+    set(${out} OFF PARENT_SCOPE)
+  endfunction()
+  function(vkc_link_optional)
+  endfunction()
+endif()
+vkc_use_optional(VKC_FOUND)
+add_executable(app main.cc)
+vkc_link_optional(app)
+\end{verbatim}
+
+The C++ code guards the GPU path with \texttt{\#if defined(VKC\_AVAILABLE)} and always keeps its processor path. When vk\_compute is not the top-level project, \texttt{CMakeLists.txt} stops after defining the library: no tests, no tools and no probes are built, and the generated shader headers go to the library's own binary folder. There is no install or export step: the library is meant to be built inside its consumer.
+
+\section{Sharing One Vulkan Device with a Host Renderer}\label{sec:import}
+
+Before 2026-12-19 the library always created its own instance and device. It can now adopt a \texttt{VkInstance}, \texttt{VkDevice} and queue family that a host application already created, through \texttt{vkc::import\_device} and the \texttt{ExternalDevice} structure in \texttt{context.hh}. The host fills in the instance-level loader function, the instance, the physical device, the device, a compute queue family and the index of a queue reserved for vk\_compute, and the features that it enabled (\texttt{fp64}, \texttt{int64}, \texttt{fp16}, \texttt{int16}, \texttt{int8}, \texttt{storage\_16bit}, \texttt{storage\_8bit}, \texttt{buffer\_device\_address}, \texttt{memory\_budget}). Vulkan cannot report which features a device was created with, so the host declares them; the library reports as available only the intersection with what the GPU supports, and adds an advisory (\texttt{import\_feature\_not\_enabled}) for each one that the GPU has but the host did not enable. Timeline semaphores (Vulkan 1.2 core) are mandatory.
+
+Ownership is strict. The library never destroys the instance or the device. When the imported \texttt{Device} is destroyed, it waits only for its own queue and frees only what it created. The host must keep the instance and the device alive until every object created from the imported \texttt{Device} is gone. Because \texttt{vkQueueSubmit} needs external synchronization, the host should request two or more queues in the compute family and give vk\_compute its own queue index. The test \texttt{vkc\_import\_test} plays the host.
+
+\section{Decisions Recorded}
+
+Table~\ref{tab:decisions} lists the decisions of the project in date order, each with its reason.
+
+\begin{apatable}{Design Decisions of vk\_compute}{tab:decisions}
+  \begin{tabular}{@{}L{1.3in}L{2.4in}L{2.4in}@{}}\toprule
+    \stubhead{Date} & Decision & Reason \\ \midrule
+    2026-12-16 & No external libraries; \texttt{dlopen} for the loader. & The library must build anywhere with only the Vulkan headers and \texttt{glslc}. \\
+    2026-12-16 & Allocator is best fit on two ordered maps, not TLSF. & Simpler, $O(\log n)$ typical; tested against a byte model. \\
+    2026-12-16 & The scan has a fixed association of its additions. & Repeated runs give identical bits; 3150 repetitions agree. \\
+    2026-12-16 & Integer arithmetic in shaders uses native \texttt{uint64\_t}. & Exact and identical on any device with \texttt{shaderInt64}; no fp involved. \\
+    2026-12-19 & Optional dependency through \texttt{VKC\_DIR} with a CPU fallback. & An application must build without a GPU or without the checkout. \\
+    2026-12-19 & \texttt{import\_device} added. & One device per process, shared with the host renderer. \\
+    2026-12-24 & One copy for all projects (Section~\ref{sec:once}). & The author's goal; one fix for all. \\
+    2026-12-24 & The 14 tests are registered with CTest; \texttt{SKIP\_RETURN\_CODE} is 77. & So that the catalogue and the other engines' tools can enumerate them. \\
+    2026-12-24 & The catalogue check and the Lean proof check are registered too (16 tests). & A missing catalogue entry or a broken proof must fail \texttt{ctest}. \\ \bottomrule
+  \end{tabular}
+\end{apatable}
+
+\section{Known Limits}
+
+\begin{itemize}
+  \item \textbf{Real-time tail on a shared GPU.} On the RTX 3050, which also drives the desktop, the wait on the GPU can stall for 4 to 10~ms, so a ring shorter than 16~ms underruns; a global queue priority is refused without privileges on both GPUs. The mitigation is a ring of at least 16~ms (\texttt{suggest\_ring\_periods}), checked in \texttt{vkc\_realtime\_test}.
+  \item \textbf{Double precision verified on one GPU.} The Intel UHD has no 64-bit floats, so the double-precision half of three tests ran on the RTX 3050 only. The method rests on exact IEEE operations, but the claim that another device gives the same bits is not measured.
+  \item \textbf{FFT distance from the memory floor.} The FFT runs at 3.7 to 17 times the time of the memory floor (research note \texttt{docs/10\_investigacion.tex}); a version through shared memory is planned.
+  \item \textbf{One queue.} All streams of a device share one compute queue.
+  \item \textbf{No \texttt{trim()}.} After freeing every buffer, the allocator keeps one empty block per memory type used (192~MiB in the memory test).
+  \item \textbf{Images.} Only \texttt{R32F} and \texttt{RGBA32F}, always in the general layout, and not shareable by handle with a host renderer.
+  \item \textbf{Linux only}, with the platform code isolated for later ports.
+\end{itemize}
+
+\section{Open Items and Findings of This Manual}
+
+\begin{itemize}
+  \item \textbf{CTest cannot see a skip.} Tests exit with 0 when they skip. The property \texttt{SKIP\_RETURN\_CODE 77} is set but unused. Making the GPU tests exit with 77 when no device exists is a change to the test sources and was not made in this work.
+  \item \textbf{Gaussian generator, interval.} The comment of \texttt{vkc\_random\_gauss2} says that the uniform number is in $(0,1)$; it can be exactly 1, with probability $2^{-53}$ per sample and a harmless result (Chapter~\ref{ch:formal}). The comment, in a shader that this work does not edit, remains to be corrected.
+  \item \textbf{FFT, 32-bit thread count.} The number of threads of a pass is stored in a 32-bit push constant without a check; a transform of $2^{32}$ or more elements would be silently truncated. No device of this host can allocate such a buffer (Chapter~\ref{ch:formal}).
+  \item \textbf{Vacuous assertion.} In \texttt{vkc\_blocks\_test}, one comparison of the in-place case covers zero elements; the loop after it is the real check.
+\end{itemize}

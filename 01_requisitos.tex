@@ -1,0 +1,53 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{Requisitos}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Requisitos funcionales}
+\begin{enumerate}
+  \item Cargar el cargador de Vulkan en tiempo de ejecución (\texttt{dlopen}); si no hay Vulkan o GPU, informar \texttt{Unavailable} sin caerse.
+  \item Enumerar dispositivos, describir su \texttt{Capabilities} y elegir el mejor para unos \texttt{DeviceRequirements}, devolviendo \texttt{Advisory} por cada concesión.
+  \item Memoria: buffers de cuatro clases (\texttt{DeviceLocal}, \texttt{Upload}, \texttt{Readback}, \texttt{Unified}), con un asignador propio, anillos para flujo continuo y aprovechamiento de memoria unificada (cero copias en GPU integradas).
+  \item Kernels: cargar SPIR-V embebido o externo; \emph{variantes} por capacidad del dispositivo; constantes de especialización; constantes de empuje.
+  \item Ejecución: \texttt{Stream} (cola ordenada asíncrona), \texttt{Graph} (nodos con conjuntos de lectura y escritura, barreras automáticas), \texttt{Ticket} (semáforo de línea de tiempo).
+  \item Precisión: modo \texttt{Strict} (reproducible, sin fusión ni relajación) y \texttt{Fast}; doble precisión y enteros de 64 bits como ciudadanos de primera.
+  \item Biblioteca de bloques (GLSL y C++): matemática de doble precisión propia (seno, coseno, exp, log), aritmética de doble-doble, enteros anchos, números aleatorios sin estado, prefijo paralelo (\emph{scan}) con operación asociativa propia, reducción, FFT de doble y simple precisión, convolución por bloques.
+  \item Observabilidad: tiempos de GPU por nodo, contadores, informe de capacidades legible por humanos y por máquinas.
+  \item ABI en C (\texttt{vkc.h}) además de la API en C++.
+  \item Herramientas: \texttt{vkc\_info} (informe) y \texttt{vkc\_bench} (mediciones; son también el hito M0 de musicAudioCreator).
+\end{enumerate}
+
+\section*{Requisitos no funcionales}
+\begin{itemize}
+  \item \textbf{Sin dependencias externas}: solo cabeceras de la API de Vulkan (paquete del sistema) y el cargador del sistema en ejecución; \texttt{glslc} solo al compilar. Nada de VMA, volk, SPIRV-Cross ni bibliotecas de pruebas.
+  \item \textbf{Eficiencia en el camino caliente}: cero asignaciones, cero llamadas de creación y ningún bloqueo dentro de un ciclo de envío repetido; búferes de órdenes reutilizables; punteros de dispositivo (BDA) en lugar de conjuntos de descriptores donde exista; empuje por constantes de empuje.
+  \item \textbf{Capa baja accesible}: todo objeto expone sus manejadores crudos de Vulkan (\emph{escape hatch}), para que un proyecto exigente no pague por la abstracción.
+  \item \textbf{Determinismo explícito}: lo reproducible se declara y se prueba; lo que depende del fabricante se informa.
+  \item \textbf{Seguro entre hilos}: el \texttt{Device} es seguro entre hilos; cada \texttt{Stream} es de un hilo productor; grupos de órdenes por hilo.
+  \item \textbf{Linux primero}, con el código dependiente del sistema aislado para Windows y Android después (en móviles es habitual no tener doble precisión: de ahí los avisos).
+  \item \textbf{Usable como submódulo}: con \texttt{add\_subdirectory} solo construye la biblioteca (sin herramientas ni pruebas), como \texttt{nava} en musicAudioCreator.
+  \item Cabeceras públicas compatibles con C++17 (el motor de audio del autor es C++17); implementación en C++20.
+\end{itemize}
+
+\section*{Meta de eficiencia por tipo de uso}
+La meta es la \emph{mejor que el equipo permita}, y se mide. Estos son los casos que el diseño debe poder servir sin cambiarse; cada fila dice qué rasgo del diseño la hace eficiente.
+\begin{longtable}{@{}p{3.2cm}p{5.4cm}p{7.2cm}@{}}
+\textbf{Uso} & \textbf{Qué exige} & \textbf{Rasgo del diseño que lo cubre}\\\hline
+Síntesis de audio (musicAudioCreator) & Doble precisión, enteros de 64 bits, bloques, razón $\ge1{:}1$, después tiempo real & Variantes por capacidad; \emph{Strict}; \emph{scan} afín; anillos y \texttt{Ticket}; camino de baja latencia.\\
+Imagen y vídeo & Mucho ancho de banda, simple precisión, imágenes y no solo búferes, latencia de cuadro & Memoria unificada sin copias; \texttt{Fast}; (V9) soporte de imágenes de almacenamiento; \emph{streams} con prioridad.\\
+Simulación (física, fluidos) & Muchas pasadas encadenadas, barreras baratas & Grafo con barreras mínimas inferidas; \emph{replay} de búferes de órdenes; memoria transitoria reutilizada.\\
+Inferencia de aprendizaje automático & Productos de matrices, media precisión, memoria compartida & Variantes con \texttt{fp16} y subgrupo; \texttt{VariantNeeds}; (V9) multiplicación por teselas.\\
+FFT y convolución & Doble y simple precisión; bloques solapados & FFT propia; convolución por bloques; sirve a la reverberación (etapa 2 de musicAudioCreator).\\
+Ciencia y análisis & Reducciones, \emph{scan}, histogramas, doble precisión & Bloques de la biblioteca (V7).\\
+\end{longtable}
+
+\section*{Definición de «hecho» para cada hito}
+Código, pruebas que pasan en \texttt{ninja check} (las de GPU se omiten con un mensaje si no hay dispositivo), una medida registrada en \texttt{docs/05} cuando el hito toca rendimiento o precisión,
+documentación actualizada y una línea en \texttt{docs/08\_registro.tex} con la hora real.
+
+\end{document}

@@ -1,0 +1,93 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{Arquitectura}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Tres capas, sin forzar a nadie a pagar por la que no usa}
+\begin{description}
+  \item[L0, envoltorios finos.] \texttt{Context}, \texttt{Device}, \texttt{Buffer}, \texttt{Pipeline}, colas y semáforos: RAII sobre Vulkan, \emph{sin} costo oculto, con acceso a los manejadores crudos (\emph{escape hatch}).
+  \item[L1, orquestación.] \texttt{Stream}, \texttt{Graph}, \texttt{Ticket}: barreras inferidas, reutilización de órdenes grabadas, memoria transitoria reutilizada, envío por lotes.
+  \item[L2, bloques.] Kernels GLSL y envoltorios C++ listos: matemática de 64 bits, \emph{scan}, reducción, FFT, convolución, números aleatorios sin estado. Opcional: un proyecto que no los use no los enlaza (la biblioteca es estática y granular).
+\end{description}
+Regla de oro: cualquier cosa que L1 o L2 hagan, un cliente exigente puede hacerla a mano en L0 con las mismas piezas.
+
+\section*{Cargador y versión mínima}
+\begin{itemize}
+  \item Se abre \texttt{libvulkan.so.1} con \texttt{dlopen}; las funciones se piden con \texttt{vkGetInstanceProcAddr} y, para las de dispositivo, con \texttt{vkGetDeviceProcAddr} (evita el despacho intermedio del cargador). Tablas de punteros propias, con una lista \emph{explícita} de las funciones usadas. Se compila con \texttt{VK\_NO\_PROTOTYPES}.
+  \item \textbf{Vulkan 1.2 como mínimo} (semáforos de línea de tiempo, direcciones de búfer, \emph{float controls}, \emph{descriptor indexing} básico son núcleo). Un dispositivo menor se rechaza con \texttt{Unsupported} y un aviso que lo explica.
+  \item Extensiones opcionales, usadas si existen: \texttt{VK\_EXT\_memory\_budget}, \texttt{VK\_EXT\_global\_priority}, \texttt{VK\_EXT\_subgroup\_size\_control}, \texttt{VK\_KHR\_synchronization2} (envío y barreras más baratos), \texttt{VK\_EXT\_debug\_utils} (nombres), \texttt{VK\_KHR\_shader\_subgroup\_extended\_types}.
+\end{itemize}
+
+\section*{Elección de dispositivo}
+Filtro duro por \texttt{DeviceRequirements} (doble precisión, enteros de 64 bits, semáforo de línea de tiempo, memoria mínima); después puntuación: discreta sobre integrada, memoria local, rendimiento medido si hay una medida guardada para ese dispositivo (resultado de \texttt{vkc\_bench} indexado por UUID). La variable de entorno \texttt{VKC\_DEVICE} o \texttt{force\_index} anulan la elección. Este portátil trae \textbf{dos} GPU (Intel UHD sin doble precisión y NVIDIA RTX 3050 Laptop con doble precisión): la biblioteca debe elegir la segunda para cálculo y \emph{decirlo}. Cada concesión es un \texttt{Advisory} (\texttt{no\_fp64}, \texttt{slow\_fp64}, \texttt{integrated\_only}, \texttt{no\_float\_controls}, \texttt{low\_memory}\ldots) con cifras.
+
+\section*{Memoria}
+\begin{itemize}
+  \item \textbf{Asignador propio} (sin VMA): bloques grandes por tipo de memoria (64 a 256~MiB), sub-asignación con un esquema TLSF (tiempo constante, fragmentación acotada), asignaciones dedicadas para búferes grandes, respeto de \texttt{minMemoryMapAlignment}, \texttt{nonCoherentAtomSize} y del límite \texttt{maxMemoryAllocationCount} (4096 típico).
+  \item \textbf{Cuatro clases}: \texttt{DeviceLocal}, \texttt{Upload} (escritura combinada: la CPU solo escribe), \texttt{Readback} (con caché: la CPU lee), \texttt{Unified}. Si el dispositivo tiene memoria a la vez visible y local (GPU integrada, o con \emph{resizable BAR}), \texttt{Upload}/\texttt{DeviceLocal} se funden en \texttt{Unified} y \textbf{no hay copias}.
+  \item \textbf{Anillos de \emph{staging}} para flujo continuo: subida y bajada solapadas con el cálculo, usando la cola de transferencia dedicada si existe.
+  \item Mapeo persistente; presupuesto con \texttt{VK\_EXT\_memory\_budget}; fallos de memoria devuelven \texttt{OutOfMemory}, no abortan.
+  \item Las reglas de las GPU de consumo importan: la memoria de vídeo es finita (en este portátil se mide, no se supone). \textbf{Nunca se asume que cabe todo}: el diseño de los clientes es por bloques.
+\end{itemize}
+
+\section*{Sincronización, \emph{Stream}, \emph{Graph} y \emph{Ticket}}
+\begin{itemize}
+  \item Cada \texttt{Stream} tiene un \textbf{semáforo de línea de tiempo}; un \texttt{Ticket} es un valor suyo: se copia, se consulta sin bloquear (\texttt{vkGetSemaphoreCounterValue}) y se espera con tiempo límite. Sin vallas ni semáforos binarios en el camino caliente.
+  \item El \texttt{Graph} recibe nodos (\emph{dispatch}, copia, relleno, marcador) con \textbf{conjuntos de lectura y escritura declarados} (búfer y rango). El constructor detecta peligros (lectura tras escritura, escritura tras lectura, escritura tras escritura), emite las \textbf{barreras mínimas}, fusiona las contiguas, y deja \emph{sin} barrera las ramas independientes para que corran en paralelo.
+  \item \textbf{Reutilización}: un grafo se graba una vez y se \emph{reproduce} muchas, cambiando solo constantes de empuje y desplazamientos. Es lo que hace barato un bucle de bloques y el camino de tiempo real.
+  \item Memoria transitoria con \textbf{aliasing} por análisis de vida: dos búferes que no coexisten comparten memoria.
+  \item Un envío por grafo (\texttt{vkQueueSubmit2} si hay \texttt{synchronization2}; si no, el envío clásico), agrupando lo que se pueda.
+  \item Colas: la de cómputo; otra de cómputo asíncrona y otra de transferencia si el dispositivo las ofrece. Prioridad de \texttt{Stream} (\texttt{Normal}, \texttt{Low}, \texttt{Realtime}).
+\end{itemize}
+
+\section*{Kernels, variantes y precisión}
+\begin{itemize}
+  \item Un \texttt{KernelSet} agrupa \textbf{variantes} de una misma operación (por ejemplo \emph{scan} con doble precisión y subgrupos; \emph{scan} con doble-doble y memoria compartida). Cada variante declara \texttt{VariantNeeds}; la biblioteca elige la elegible de mayor \texttt{quality\_rank} y emite un \texttt{Advisory} si la elegida no es la mejor.
+  \item \textbf{Pipelines}: se crean fuera del camino caliente, con \textbf{caché en disco} (directorio XDG de caché) validada con el encabezado de Vulkan (fabricante, dispositivo, UUID de caché) y creación asíncrona en un hilo trabajador. Constantes de especialización para tamaños de grupo, desenrollado y variantes de compilación; constantes de empuje para parámetros por llamada.
+  \item \textbf{Direcciones de búfer (BDA)} en constantes de empuje en lugar de conjuntos de descriptores, donde existan: menos estado, sin actualizaciones de descriptores; respaldo con descriptores donde no.
+  \item \textbf{Modo \texttt{Strict}}: sin fusión (\texttt{precise}/\texttt{NoContraction}), sin \texttt{RelaxedPrecision}, denormales preservados con \texttt{VK\_KHR\_shader\_float\_controls} cuando el dispositivo lo ofrece (si no, \texttt{Advisory}). Las operaciones \emph{exactamente redondeadas} que exige Vulkan (suma, resta, producto, \emph{fma}) son la base de todo lo propio. \textbf{La división, la raíz y las funciones trascendentes de la GPU \emph{no} se suponen exactas}: \texttt{vkc\_bench} mide su error real en cada dispositivo, y la matemática propia (seno, coseno, exp, log) se construye \emph{solo} con suma, producto y \emph{fma}, de modo que da \textbf{los mismos bits en cualquier fabricante}.
+  \item \textbf{Fase y tiempo}: la entrada recomendada de \texttt{sincos} es un \emph{entero de 64 bits sin signo en vueltas} ($2^{-64}$ de vuelta): la aritmética modular es exacta por desbordamiento y no hace falta reducir el rango de ángulos. Para tiempos exactos se ofrecen enteros anchos (128 bits sobre dos de 64).
+\end{itemize}
+
+\section*{Biblioteca de bloques (L2)}
+\begin{itemize}
+  \item \textbf{\emph{Scan} (prefijo paralelo) con operación asociativa del usuario}, inyectada con macros GLSL (\texttt{VKC\_SCAN\_T}, \texttt{VKC\_SCAN\_OP}, \texttt{VKC\_SCAN\_IDENTITY}): sirve para sumas, para composición de transformaciones afines $2\times2$ (filtros recursivos en paralelo, necesidad de musicAudioCreator) y para cualquier monoide. Versión portable de tres pasadas (reducir por bloques, \emph{scan} de las sumas, propagar). La versión de una pasada con \emph{decoupled look-back} necesita garantías de progreso entre grupos que Vulkan \textbf{no} da: solo como variante opcional detrás de una lista de dispositivos probados.
+  \item \textbf{Reducción}, \textbf{histograma}, \textbf{números aleatorios sin estado} (contador $\to$ valor; el mismo índice da el mismo valor en cualquier dispositivo), \textbf{números complejos}.
+  \item \textbf{FFT}: Stockham autoordenada, bases 4 y 8 en memoria compartida, simple y doble precisión, por lotes, tamaños grandes con el método de cuatro pasos. Convolución por bloques solapados sobre ella (reverberación, etapa 2 de musicAudioCreator).
+  \item Más adelante, solo con un cliente que lo pida: ordenación por bloques, productos de matrices por teselas con \texttt{fp16}, imágenes de almacenamiento.
+\end{itemize}
+
+\section*{Camino de baja latencia (edición y reproducción en tiempo real)}
+Una GPU \textbf{no garantiza plazos}. El diseño lo asume y lo hace medible:
+\begin{itemize}
+  \item Recursos persistentes, grafos reproducidos, anillo de salida visible para el anfitrión, cero asignaciones y cero llamadas de creación por bloque; el hilo de audio del cliente \textbf{nunca} llama a Vulkan: sondea un \texttt{Ticket} y lee de un anillo ya calculado.
+  \item El cliente mantiene una \emph{reserva por adelantado} (profundidad del anillo) y cuenta los \emph{vaciados} (\emph{underruns}); la biblioteca expone estadísticas de latencia (mediana y percentiles 99 de «envío $\to$ completado») y una operación de calentamiento (la primera llamada tras reposo es lenta mientras la GPU sube el reloj).
+  \item Prioridad \texttt{Realtime} con \texttt{VK\_EXT\_global\_priority} si existe.
+  \item \textbf{Vigilante de la GPU}: si la misma tarjeta dibuja la pantalla, un \emph{dispatch} muy largo puede ser abortado por el controlador. Regla: ningún \emph{dispatch} debe acercarse a cientos de milisegundos; la biblioteca ofrece ayudas para trocear el trabajo.
+\end{itemize}
+
+\section*{Vista previa por niveles (cliente: editor con interfaz gráfica)}
+El autor prevé (mensaje 39) un editor gráfico donde, al editar, se escucha de inmediato (tecla de espacio) en cuatro niveles: \emph{borrador} (CPU, calidad baja, garantizado en tiempo real),
+\emph{media}, \emph{alta} (GPU, máxima calidad del dispositivo, puede tardar) y \emph{real} (GPU, calidad de máster). Para esta biblioteca eso significa: los kernels deben poder correr con
+\emph{parámetros de calidad} elegidos por el cliente (precisión, sobremuestreo, número de armónicos); el camino de baja latencia (V9) debe poder servir a los niveles altos con
+reserva por adelantado y progreso consultable; y el cliente decide si un nivel usa la CPU (esa ruta es del cliente, no de vk\_compute). Las aproximaciones propias de un nivel bajo son
+\emph{opciones explícitas} del cliente, nunca el comportamiento por defecto.
+
+\section*{Errores, pérdida del dispositivo, observabilidad}
+\begin{itemize}
+  \item Nada de excepciones en la API ni en la ABI: \texttt{Status}/\texttt{Result}. \texttt{VK\_ERROR\_DEVICE\_LOST} $\to$ \texttt{Code::DeviceLost}: todos los \texttt{Ticket} del dispositivo quedan inválidos y el cliente reconstruye el \texttt{Context}; la biblioteca no se queda colgada.
+  \item Tiempos de GPU por nodo con consultas de marca de tiempo (\texttt{timestamp\_period\_ns}); contadores (bytes movidos, \emph{dispatches}, barreras); \texttt{VKC\_VALIDATE=1} activa la capa de validación si está instalada; nombres de depuración si hay \texttt{debug\_utils}.
+\end{itemize}
+
+\section*{Hilos y plataforma}
+\texttt{Device} seguro entre hilos (bloqueos finos, un grupo de órdenes por hilo); \texttt{Stream} de un solo hilo productor. Sin estado global ni \emph{singletons}: pueden convivir varios \texttt{Context}. Todo lo del sistema (\texttt{dlopen}, directorio de caché, reloj) vive en \texttt{src/platform/}.
+
+\section*{Lo que no se hace}
+No hay gráficos ni superficies; no hay VMA, volk, SPIRV-Cross ni marcos de pruebas; no hay estado global; no hay excepciones cruzando la ABI; no se degrada la calidad en silencio; no se esconde una limitación del equipo.
+
+\end{document}

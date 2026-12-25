@@ -1,0 +1,32 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Changelog}\label{ch:changelog}
+
+Dates use ISO 8601, in UTC when a time is given.
+
+\section{2026-12-24}
+
+\begin{itemize}
+  \item Commit \texttt{d965741}: on a Vulkan 1.1 instance, semaphore and buffer-address functions are resolved by their KHR names (found through the Manito application on the Intel GPU).
+  \item The remote on GitHub was given by the author; the repository was pushed without force.
+  \item Engine work E5: this manual was rewritten with chapters for the architecture, the interface (checked against the headers), building and testing, the test catalogue, decisions and limits, formal verification and the changelog.
+  \item The 14 tests are registered with CTest (\texttt{enable\_testing}, \texttt{add\_test} and \texttt{SKIP\_RETURN\_CODE 77} in \texttt{CMakeLists.txt}); the tests themselves are unchanged. First full run saved in \texttt{docs/baseline/ctest\_E5.txt}: 14 of 14 passed, none skipped.
+  \item New \texttt{tools/check\_test\_catalog.py} and \texttt{tools/lean\_check.sh}; both are registered with CTest as \texttt{vkc\_catalog\_check} and \texttt{vkc\_lean\_proofs} (16 tests in all), and \texttt{lean\_check.sh} was hardened (optional project folder, every file elaborated again, failure on \texttt{native\_decide} or when no axiom line appears). Full run of the 16 tests, ended 07:22:35Z: 16 of 16 passed.
+  \item New Lean project in \texttt{proofs/} with 44 theorems on the 128-bit arithmetic, the random generator, the phase reduction and the workgroup counts, and three declared findings.
+\end{itemize}
+
+\section{2026-12-19}
+
+\begin{itemize}
+  \item Added \texttt{vkc::import\_device} and \texttt{ExternalDevice}: the library can adopt a host-owned Vulkan instance, device and queue without destroying them; new test \texttt{vkc\_import\_test}.
+  \item Added \texttt{cmake/vk\_compute\_optional.cmake} and \texttt{examples/optional\_consumer}: optional dependency through \texttt{VKC\_DIR} with a CPU fallback when the library is absent.
+  \item Generated shader headers now go to the library's own binary folder, which keeps \texttt{add\_subdirectory} use clean.
+  \item The FFT test is about six times faster in debug builds (187~s to 31~s) with unchanged error bounds.
+  \item The project rules now allow the repository to be committed and improved. First APA manual in English.
+\end{itemize}
+
+\section{2026-12-16}
+
+\begin{itemize}
+  \item Version 1.0.0, milestones V0 to V10 in one day: loader, device and allocator, kernels with variants and a pipeline cache, graphs, streams and tickets, own 64-bit math, benchmark and info tools, blocks (scan, reduce, histogram, FFT, convolution), real-time ring, storage images, matrix product and the complete C interface.
+  \item Later the same day: research on the real-time stalls (the cause is sharing the RTX 3050 with the compositor), a faster scan on the Intel GPU and radix-4 FFT passes.
+\end{itemize}

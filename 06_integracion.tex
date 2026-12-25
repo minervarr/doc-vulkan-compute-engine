@@ -1,0 +1,40 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{Integración como submódulo}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Uso desde otro proyecto (CMake)}
+\begin{Verbatim}[fontsize=\small,frame=single]
+# en el proyecto cliente
+add_subdirectory(external/vk_compute)      # solo construye la biblioteca (sin herramientas ni pruebas)
+target_link_libraries(mi_app PRIVATE vkc::vkc)
+\end{Verbatim}
+La biblioteca no enlaza \texttt{libvulkan}: solo \texttt{libdl} e hilos. Compila con las cabeceras de Vulkan del sistema y, si hay \texttt{glslc}, embebe sus kernels.
+El cliente fija la versión del submódulo (commit exacto) y actualiza a propósito. La API de C++ puede cambiar hasta la 1.0; la ABI de C se estabiliza en la 1.0 (versionado semántico).
+
+\section*{Clientes}
+\begin{longtable}{@{}p{4.4cm}p{11.2cm}@{}}
+\textbf{musicAudioCreator} (primero) & Síntesis y exportación por bloques a 1:1 o mejor, doble precisión, fase entera exacta, \emph{scan} afín para filtros, modulador de DSD en CPU en tubería con la GPU. Debe mostrar al usuario los \texttt{Advisory} (en español, en su manual). Ver su \texttt{docs/12\_plan\_maestro.tex}. \emph{Los kernels de audio viven en musicAudioCreator, no aquí}: esta biblioteca solo da el motor y los bloques genéricos.\\
+Posibles, a decidir por el autor & \texttt{Matrix\_Player} (\texttt{audio\_engine}, C++17: usar la ABI en C; posprocesado), \texttt{VideoPlayer}, \texttt{Teleprompter\_Vk}, \texttt{whisper\_ui\_cpp} (inferencia), cámara. No son compromisos: son pruebas de que el diseño no se ata al audio.\\
+\end{longtable}
+
+\section*{Licencia y sus consecuencias}
+vk\_compute es \textbf{AGPLv3} (mensaje 39; \texttt{LICENSE}, etiquetas SPDX \texttt{AGPL-3.0-only}). Es copyleft fuerte, en el sentido de software libre: quien la use, modifique o ofrezca como servicio
+debe mantener libre el código resultante. \textbf{Consecuencia}: un proyecto que la enlace (por ejemplo como submódulo) forma una obra combinada y debe ser compatible, es decir, AGPLv3 también.
+\texttt{Matrix\_Player} y \texttt{latexApaSeveTemplate} ya son AGPLv3; \texttt{musicAudioCreator} aún no declara licencia (decisión pendiente del autor). Las cabeceras de la API de Vulkan son un
+requisito del sistema y no se distribuyen aquí.
+
+\section*{Reglas de convivencia}
+\begin{itemize}
+  \item Esta biblioteca \textbf{no} conoce a sus clientes: ningún nombre de proyecto, formato o dominio en su código (los kernels de dominio viven en el cliente).
+  \item El cliente nunca modifica el submódulo en su sitio: los cambios se hacen en el repositorio de vk\_compute y se actualiza el puntero.
+  \item El repositorio es local; no se sube ni se le añade remoto sin orden expresa del autor. Los repositorios compartidos (\texttt{Matrix\_Player}, \texttt{pureFrameworkLibs}) no se tocan sin preguntar.
+  \item Para el usuario final, el paquete del cliente debe declarar la dependencia del cargador de Vulkan del sistema y comprobarla al arrancar con un mensaje claro si falta.
+\end{itemize}
+
+\end{document}

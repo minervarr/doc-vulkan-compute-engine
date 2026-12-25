@@ -1,0 +1,36 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\DocumentMetadata{lang=en, pdfstandard=ua-2, tagging=on}
+\documentclass[mode=long,lang=en]{apa7x}
+\addbibresource{refs.bib}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+
+% Preamble: title page data. The class prints it with \maketitle.
+\title{vk\_compute: A General-Purpose Vulkan Compute Library}
+\author{Nerio}
+\affiliation{minervarr workspace}
+\documenttype{Technical Manual}
+\submissionnote{Library version 1.0.0, manual of engine E5}
+\duedate{2026-12-24}
+
+\begin{abstract}
+vk\_compute is a compute-only GPU library written in C++20 on top of the Vulkan API, with no external libraries: the Vulkan loader is opened at run time and shaders are compiled to SPIR-V at build time. It offers its own memory allocator, kernels with precision variants, task graphs with inferred barriers, a low-latency real-time path, ready-made blocks (scan, reduce, histogram, FFT, convolution), exact 64-bit integer and double-double arithmetic for shaders, and a C interface. This manual describes the architecture and the public interface, explains how to build and test the library, catalogues each of the 14 registered tests with its oracle and its last result, records the design decisions and the known limits (including why the library exists once per project), and presents the Lean proofs of the arithmetic that the shaders rely on.
+\end{abstract}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\listoftables
+\listoffigures
+
+\include{chapters/01-introduction}
+\include{chapters/02-architecture}
+\include{chapters/03-api}
+\include{chapters/04-building-and-testing}
+\include{chapters/05-test-catalogue}
+\include{chapters/06-decisions-and-limits}
+\include{chapters/07-formal-verification}
+\include{chapters/08-changelog}
+
+\printreferences
+\end{document}

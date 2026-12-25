@@ -1,0 +1,8 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\begin{document}
+\texttt{add\_subdirectory/}: proyecto cliente mínimo que usa vk\_compute como submódulo (\texttt{add\_subdirectory}) y calcula una suma de prefijos en la GPU, sin tocar musicAudioCreator. Los ejemplos viven en \texttt{test\_VkCompute}; el motor se busca en el repositorio hermano \texttt{src\_VkCompute} (variable \texttt{VKC\_SRC\_DIR}). Se construye solo, desde \texttt{test\_VkCompute}:
+\texttt{cmake -S examples/add\_subdirectory -B /tmp/vkc\_example \&\& cmake --build /tmp/vkc\_example \&\& /tmp/vkc\_example/consumer}.
+\end{document}

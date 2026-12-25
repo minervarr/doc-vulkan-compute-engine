@@ -1,0 +1,52 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{vk\_compute\\\large El encargo}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Qué es}
+\textbf{vk\_compute} es una biblioteca \emph{reutilizable} de cómputo de propósito general sobre Vulkan (solo cómputo, sin gráficos),
+escrita desde cero en C++ y sin bibliotecas externas. Se usa como \textbf{submódulo de git} de otros proyectos. Su primer cliente es
+\texttt{../musicAudioCreator}: un sintetizador de calidad de máster («master de calidad infinita») que necesita doble precisión, enteros
+de 64 bits, ejecución por bloques a razón de 1:1 o mejor y, a futuro, edición en tiempo real. La biblioteca no es «de audio»: debe ser
+\textbf{flexible y completamente eficiente en cada tipo de proyecto} (audio, imagen, vídeo, simulación, inferencia, FFT y convolución).
+
+\section*{Origen y reglas del autor (palabras textuales)}
+Los mensajes completos, con su fecha, están en \texttt{../musicAudioCreator/docs/02\_mensajes\_del\_autor.tex} (mensajes 35 a 38).
+Se copian aquí los pasajes que dieron origen a este proyecto.
+
+\subsection*{Mensaje 36}
+\begin{Verbatim}[breaklines=true,breaksymbol=,breakanywhere=true]
+DSD, ¿qué te parece usar vulkan para eso? Realmente tengo ansias de renderizar esto en un formato DSD nativo en lugar de uno interpretado a partir de un DXD.
+\end{Verbatim}
+
+\subsection*{Mensaje 37}
+\begin{Verbatim}[breaklines=true,breaksymbol=,breakanywhere=true]
+Sobre la exportación de DSD no acepto ninguna que no sea nativa DSD, nunca hagas conversión DXD a DSD, en este proyecto ¡nunca!, respecto a los detalles técnicos de Vulkan puedes tener razón, aunque deberías considerar que para tener un gráfica profesional debes tener un equipo de audio equivalente, entoces creo que si ahora consideramos una gráfica de consumo de hogar como la RTX3050 mobile es claro que se trata de un sistema de audio para el consumidor, entonces creo que por ahí tampoco hay  tanta preocupación, sino hay mostar la advertencia de manera súper clara, así cualquiera tiene concimiento de causa y puede mejorarlo para hacer un cambio. Vale la pena añadirlo en la documentación de LATEX, el manual del programa.
+
+Sobre el tiempo que pueda tardar no debemos ser pesimistas, si es que hay un radio de 1s de música por 1s que se demore en la vida real (1:1), entonces considero que es suficiente, y creo que con Vulkan ese radio se acorta muchísimo...
+
+La idea es usar el cómputo de Vulkan para eso, además es importante hacerlo porque en tiempo real se deseará a futuro hacer una edición en tiempo real, ¿no?
+\end{Verbatim}
+
+\subsection*{Mensaje 38 (el encargo de este proyecto)}
+\begin{Verbatim}[breaklines=true,breaksymbol=,breakanywhere=true]
+Me parece mejor si es que creamos un proyecto llamado vk_compute, entonces podríamos usarlo como submodulo. Además eso nos permite reutilizarlo luego. `/home/nerio/code/minervarr/vk_compute` ¿ahí podrías crear toda la estructura y todos los archivos y necesidades que necesites? Además quiero que, como va a ser reutilizable, sea flexible para usarlo en otro tipo de proyectos, pero que sea complemente eficiente en cada uno de ellos, entonces aunque la perspectiva de implemetación sea complicada, la meta debe ser esa. Yo creo que podrías crear todo los archivos para que una IA dentro de esa carpeta pueda crearla como nostros necesitamos.
+
+¿nos estamos dejando algo afuera?
+\end{Verbatim}
+
+\section*{Lo que se desprende}
+\begin{itemize}
+  \item Cada dos frases del autor son requisitos: \emph{reutilizable como submódulo}; \emph{flexible} para otros proyectos; \emph{completamente
+        eficiente en cada uno}, aun a costa de una implementación difícil; \emph{una IA que trabaje dentro de esta carpeta puede construirla} solo con lo que hay aquí.
+  \item Del primer cliente vienen las reglas de calidad: máster de calidad infinita; sin reducción del rango dinámico por defecto; todo propio, sin dependencias;
+        \textbf{advertir con claridad} las limitaciones del equipo (hardware de consumo es aceptable, nunca se degrada en silencio); meta de tiempo 1:1 o mejor.
+  \item \textbf{DSD nativo, jamás convertido desde DXD} es regla de musicAudioCreator, no de esta biblioteca; esta solo debe hacer posible evaluar la señal a tasas muy altas.
+\end{itemize}
+
+\end{document}

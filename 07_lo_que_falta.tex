@@ -1,0 +1,63 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{Lo que falta: huecos y decisiones abiertas}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Respuesta a «¿nos estamos dejando algo afuera?» (mensaje 38)}
+Revisión hecha el 2026-12-16 del plan de musicAudioCreator (\texttt{docs/12}) y de este proyecto. Lo que \emph{no} estaba cubierto, con su dueño:
+
+\begin{longtable}{@{}p{0.6cm}p{6.3cm}p{8.8cm}@{}}
+\textbf{N.º} & \textbf{Hueco} & \textbf{Qué se hace / quién decide}\\\hline
+1 & \textbf{Reproducir en vivo no es lo mismo que exportar.} Una GPU no garantiza plazos; el hilo de audio no puede esperar a Vulkan. & Camino de baja latencia y anillo (V9); la política ante un vaciado (silencio, repetir, pausar) la decide el cliente: \textbf{autor, para musicAudioCreator}.\\
+2 & \textbf{Vigilante de la GPU y térmica del portátil.} Un \emph{dispatch} largo puede ser abortado si la tarjeta dibuja la pantalla; la razón 1:1 puede caer al estrangularse. & Kernels cortos y troceado (docs/02); mediciones sostenidas de 60~s o más (docs/05).\\
+3 & \textbf{DSD nativo y margen de pico.} Un modulador sigma-delta se vuelve inestable cerca de la escala completa, y DSD no puede guardar valores mayores que 1 como la coma flotante; choca con «se puede sobrepasar». & \textbf{Decisión del autor}: política de ganancia constante específica para DSD (propuesta: la que mantenga el modulador estable, con aviso). Va a docs/12 de musicAudioCreator.\\
+4 & \textbf{Memoria de vídeo finita.} Nunca cabe «la pieza entera» a tasas de DSD. & Todo por bloques (V2, V9); presupuesto de memoria expuesto.\\
+5 & \textbf{«Edición en tiempo real» sin definir.} ¿Volver a calcular la zona editada mientras suena, o tocar en vivo (teclado, MIDI)? Cambia la latencia exigible. & \textbf{Aclaración del autor.}\\
+6 & \textbf{Verificar el archivo DSD.} Falta comprobar el escritor de DSF/DFF contra la especificación y contra el lector que ya tiene el motor del autor (ida y vuelta), y una escucha objetiva del modulador. & Tarea de musicAudioCreator (M6); se usa el lector de Matrix\_Player en solo lectura.\\
+7 & \textbf{Reproducibilidad entre GPU y entre versiones de controlador.} Un controlador nuevo puede cambiar bits. & Matemática propia solo con operaciones exactas (docs/02); valores de referencia (hashes) por pieza, tasa y dispositivo; política cuando cambian: del cliente.\\
+8 & \textbf{Licencia de vk\_compute.} Necesaria para reutilizarla como submódulo. & \textbf{Decisión del autor} (no se asumió ninguna; no hay archivo \texttt{LICENSE}).\\
+9 & \textbf{Sin GPU utilizable.} Aquí solo hay el controlador de CPU de 32 bits. & No duplicar rutas de cálculo; si se instala \emph{lavapipe} de 64 bits, se usa para pruebas y respaldo con el mismo código (docs/05).\\
+10 & \textbf{Dos GPU en el portátil} (Intel y NVIDIA): elección, despertar de la NVIDIA, consumo. & Elección por requisitos y avisos (V1); el uso conjunto, en V9.\\
+11 & \textbf{Entrada no confiable.} Un \texttt{.nava} ajeno podría pedir cantidades enormes de memoria. & Límites configurables y \texttt{OutOfMemory} limpio (V2); lo aplica el cliente.\\
+12 & \textbf{Instalación para el usuario no técnico.} & El paquete debe depender del cargador de Vulkan y avisar con claridad si falta (docs/06).\\
+13 & \textbf{Herramientas de medición de calidad dentro del repositorio} (espectro, aliasing, ruido, THD). Hoy se hicieron con scripts sueltos. & Herramientas propias en musicAudioCreator (calidad de audio) y aquí (precisión numérica).\\
+14 & \textbf{Android y Windows más adelante.} Los móviles casi nunca tienen doble precisión. & Cubierto por capacidades y avisos; la aislación de plataforma ya está prevista.\\
+\end{longtable}
+
+\section*{Decisiones del autor, resueltas el 2026-12-16 (mensaje 39)}
+\begin{enumerate}
+  \item \textbf{Licencia}: AGPLv3 (hueco 8, \emph{resuelto}). Archivo \texttt{LICENSE} y etiqueta SPDX \texttt{AGPL-3.0-only} en cada archivo.
+  \item \textbf{Política de pico para DSD nativo} (hueco 3, \emph{resuelto}): no se elimina ningún dato. Ver \texttt{musicAudioCreator/docs/11}: ganancia constante, declarada y reversible; nunca recorte ni compresión.
+  \item \textbf{«Tiempo real»} (hueco 5, \emph{resuelto}): vista previa al editar, por niveles de calidad (borrador, media, alta y «real» en GPU); ante un vaciado se pausa con aviso, no se corrompe el sonido (hueco 1, \emph{resuelto}). Detalle en \texttt{musicAudioCreator/docs/12}.
+  \item \textbf{\emph{lavapipe} de 64 bits} (hueco 9, \emph{resuelto}): \textbf{no} se instala; se usa el hardware real.
+\end{enumerate}
+
+\section*{Pendiente tras la versión 1.0 (2026-12-16)}
+Cosas que se sabe que faltan, ordenadas por utilidad. Ninguna bloquea la 1.0; todas están medidas o razonadas en docs/05 y docs/08.
+\begin{enumerate}
+  \item \textbf{Hecho el 2026-12-16T21:41:51Z} (docs/10): \emph{scan} de la Intel al 77\,\% (cargas coalescidas); causa de las colas de la RTX (compartir GPU con el compositor) y mitigación medida (anillo de 16~ms); prioridad global de cola implementada pero rechazada sin privilegios; FFT radix-4 (1.7--1.9$\times$) con cifras de rendimiento.
+  \item \textbf{Probar la prioridad global} con \texttt{CAP\_SYS\_NICE} (o en otra máquina) y medir si acorta las colas; hoy no está medido.
+  \item \textbf{FFT radix-8 y por memoria compartida} (Cooley--Tukey, varias etapas por grupo): queda a 3.7--17$\times$ del suelo.
+  \item \textbf{Variación de las colas de la RTX}: dependen de la actividad del compositor (2 a 26 cortes por 3000 periodos); medir con el compositor parado o con la GPU sin pantalla.
+  \item \texttt{trim()} para los bloques vacíos que guarda el asignador.
+  \item Variante en doble-simple (Dekker, \texttt{dd32}) para dispositivos sin fp64.
+  \item Reutilización (\emph{aliasing}) de memoria transitoria entre grafos; segunda cola (copias/cómputo concurrentes).
+  \item Verificar la matemática de 64 bits en una segunda GPU con fp64 (la Intel no la tiene).
+  \item Grafos, flujos e imágenes en la ABI de C.
+  \item Windows y Android.
+\end{enumerate}
+
+\section*{Decisiones que eran del autor (histórico)}
+\begin{enumerate}
+  \item Licencia de vk\_compute (hueco 8).
+  \item Política de pico para DSD nativo (hueco 3).
+  \item Qué significa «tiempo real» (hueco 5) y la política de vaciados (hueco 1).
+  \item Si se instala \emph{lavapipe} de 64 bits (hueco 9).
+\end{enumerate}
+
+\end{document}

@@ -1,0 +1,80 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Public Interface}\label{ch:api}
+
+All names are in the namespace \texttt{vkc} (blocks in \texttt{vkc::blocks}). This chapter was checked against the headers in \texttt{include/vkc/} on 2026-12-24 (commit \texttt{1bc5038}); a name or a signature that is written here exists there. Errors are returned as \texttt{Status}, whose \texttt{Code} is one of \texttt{Ok}, \texttt{Unavailable}, \texttt{Unsupported}, \texttt{InvalidArgument}, \texttt{OutOfMemory}, \texttt{DeviceLost}, \texttt{Timeout}, \texttt{ShaderError} and \texttt{Internal}. \texttt{Result<T>} holds either a value or a \texttt{Status} (members \texttt{ok()}, \texttt{value()}, \texttt{status()}). No exception crosses the interface.
+
+\section{Context and Device}
+
+Table~\ref{tab:ctxdev} lists the calls of the context and of the device, which are the entry points of every program.
+
+\begin{apatable}{Context and Device Interface}{tab:ctxdev}
+  \begin{tabular}{@{}L{2.4in}L{3.7in}@{}}\toprule
+    \stubhead{Call} & Meaning \\ \midrule
+    \texttt{Context::create()} & Returns \texttt{Result<unique\_ptr<Context>{}>}. Opens the Vulkan loader and creates the instance; \texttt{Unavailable} if there is none. \\
+    \texttt{Context::enumerate()} & One \texttt{Capabilities} per GPU: name, vendor, API version, 64-bit float and integer support, float controls, memory heaps and types, queue families, subgroup properties, limits. \\
+    \texttt{Context::create\_device(req, advisories)} & Chooses the best GPU that meets \texttt{DeviceRequirements} (\texttt{need\_fp64}, \texttt{need\_int64}, \texttt{need\_timeline\_semaphore}, \texttt{prefer\_discrete}, \texttt{want\_strict\_float}, \texttt{min\_device\_local\_bytes}, \texttt{cache\_dir}, \texttt{queue\_priority}, \texttt{force\_index}). The environment variable \texttt{VKC\_DEVICE} also forces an index. \\
+    \texttt{import\_device(ext, advisories)} & Adopts a Vulkan device owned by a host application (Section~\ref{sec:import}). \\
+    \texttt{Device::create\_buffer(desc)} & Creates a \texttt{Buffer} of a given size, usage and \texttt{MemoryKind}. \\
+    \texttt{Device::upload(dst, src, bytes, dst\_offset)}, \texttt{download(src, dst, bytes, src\_offset)} & Blocking copies between host memory and a buffer; the bounds are checked. \\
+    \texttt{Device::create\_image(desc)}, \texttt{upload\_image}, \texttt{download\_image} & Two-dimensional storage images (\texttt{R32F}, \texttt{RGBA32F}). \\
+    \texttt{Device::create\_kernel(set, options, advisories)} & Picks the best eligible variant of a \texttt{KernelSet} and compiles it. \\
+    \texttt{Device::run(kernel, groups, buffers, push, push\_bytes)} & Immediate, blocking dispatch with barriers around it; an overload takes images as well. \\
+    \texttt{Device::compile(graph)}, \texttt{create\_stream(priority)} & Graphs and streams. \\
+    \texttt{Device::budget()}, \texttt{allocator\_stats()}, \texttt{save\_pipeline\_cache()} & Memory use per heap, allocator counters, and an explicit save of the on-disk cache. \\ \bottomrule
+  \end{tabular}
+\end{apatable}
+
+\section{Graphs, Streams and Tickets}
+
+A \texttt{Graph} is built on the host from nodes, each declaring the buffer ranges it reads or writes (\texttt{BufferUse} with an \texttt{Access} of \texttt{Read}, \texttt{Write} or \texttt{ReadWrite}). The methods are \texttt{dispatch(kernel, groups, uses, push, push\_bytes, after)}, \texttt{copy(src, src\_offset, dst, dst\_offset, bytes, after)} and \texttt{fill(dst, offset, bytes, value, after)}; each returns a \texttt{NodeId}. \texttt{Device::compile} returns a \texttt{CompiledGraph} whose \texttt{info()} reports \texttt{GraphInfo} (nodes, dispatches, levels, barriers). \texttt{Stream::submit(graph, wait)} does not block and returns \texttt{Result<Ticket>}; \texttt{Stream::done(ticket)} polls it, \texttt{Stream::wait(ticket, timeout\_ns)} waits and returns \texttt{Timeout} if the value is not reached, and \texttt{Stream::last()} returns the latest ticket. \texttt{CompiledGraph::set\_push} and \texttt{set\_groups} change a node without allocating memory.
+
+\section{Kernels}
+
+A \texttt{KernelSet} has a name and a list of \texttt{KernelVariant}. Each variant carries its SPIR-V (\texttt{Spirv} with \texttt{words} and \texttt{count}), the entry name, what it needs (\texttt{VariantNeeds}), its \texttt{Precision}, the number of storage buffers and storage images, the push-constant size, the local size and a \texttt{quality\_rank}. \texttt{KernelOptions} choose the precision mode and the specialization constants (\texttt{SpecConstant} with an id and a value). The dispatch size is \texttt{Dispatch\{x, y, z\}}, a count of workgroups. The library embeds a few kernels of its own, listed in \texttt{embedded.hh} (for example \texttt{vkc::embedded::fill\_u32()}); \texttt{vkc::has\_embedded\_kernels()} is false when \texttt{glslc} was missing at build time.
+
+\section{Blocks}
+
+Table~\ref{tab:blocks} gives, for each ready-made block, the creation call, the run call and the behaviour that the tests check.
+
+\begin{apatable}{Ready-Made Blocks}{tab:blocks}
+  \begin{tabular}{@{}L{1.0in}L{5.1in}@{}}\toprule
+    \stubhead{Block} & Behaviour \\ \midrule
+    \texttt{Scan} & \texttt{Scan::create(dev, kind, in, out, max\_n, advisories)}, then \texttt{run(n)} or \texttt{submit(stream, n, wait)}. Inclusive prefix scan of up to \texttt{max\_n} elements; in place is allowed. Kinds: \texttt{SumU32} (exact, wraps modulo $2^{32}$) and \texttt{AffineF64} (2$\times$2 affine maps in double precision, 48 bytes each). Fixed association, so repeated runs give identical bits. \\
+    \texttt{Reduce} & \texttt{Reduce::create(dev, kind, in, max\_n, advisories)}, then \texttt{run(n, result)}: the total under the same operation, written to host memory. \\
+    \texttt{Histogram} & \texttt{Histogram::create(dev, values, counts, max\_n, bins, advisories)}, then \texttt{run(n, shift)}: counts of \texttt{(v >> shift) \& (bins-1)}; \texttt{bins} is a power of two up to 4096; exact. \\
+    \texttt{Fft} & \texttt{Fft::create(dev, prec, n, batch, in, out, inverse, advisories)}, then \texttt{run()} or \texttt{submit}. Batched complex FFT, $n = 2^k \le 2^{26}$, \texttt{F32} or \texttt{F64}, interleaved (re, im); the inverse includes $1/n$; \texttt{in} and \texttt{out} must be different buffers. \\
+    \texttt{Convolver} & \texttt{Convolver::create(dev, prec, h, m, x, y, max\_lx, advisories)}, then \texttt{run(lx)}: linear convolution of a real signal with a real kernel of \texttt{m} taps by overlap-save; the kernel spectrum is computed once; \texttt{fft\_size()} reports the transform length. \\ \bottomrule
+  \end{tabular}
+\end{apatable}
+
+Each block binds its buffers when it is created and must not outlive the device or the buffers. \texttt{AffineF64} and the double-precision FFT need \texttt{shaderFloat64}; on the Intel UHD they return an error and an advisory (\texttt{no\_fp64}).
+
+\section{Real Time}
+
+\texttt{Realtime::create(dev, RealtimeConfig)} takes a compiled graph that renders one period into a host-visible \texttt{output} buffer, the period size, the ring depth and an optional \texttt{prepare} callback that runs on the worker thread before each period. \texttt{start()} and \texttt{stop()} control the worker; \texttt{pop(dst)} is the real-time-safe consumer call (it returns false on an underrun); \texttt{ready()} counts the periods waiting; \texttt{stats()} returns \texttt{RealtimeStats} (produced, consumed, underruns and the latency percentiles). \texttt{suggest\_ring\_periods(worst\_stall\_us, period\_us, safety)} computes a ring depth, and \texttt{vulkan\_entries\_on\_this\_thread()} is the counter that the test uses to prove that the consumer never enters Vulkan.
+
+\section{C Interface}
+
+\texttt{vkc.h} exposes the same functionality with opaque handles and a \texttt{vkc\_status} return value. Table~\ref{tab:capi} groups the functions that exist in the header.
+
+\begin{apatable}{Groups of the C Interface}{tab:capi}
+  \begin{tabular}{@{}L{1.6in}L{4.5in}@{}}\toprule
+    \stubhead{Group} & Functions \\ \midrule
+    Version and errors & \texttt{vkc\_version}, \texttt{vkc\_last\_error} (message of the last failure on the calling thread). \\
+    Context and device & \texttt{vkc\_context\_create}, \texttt{vkc\_context\_destroy}, \texttt{vkc\_device\_count}, \texttt{vkc\_device\_name}, \texttt{vkc\_device\_create} with \texttt{vkc\_device\_options}, \texttt{vkc\_device\_destroy}. \\
+    Buffers & \texttt{vkc\_buffer\_create}, \texttt{vkc\_buffer\_destroy}, \texttt{vkc\_buffer\_size}, \texttt{vkc\_buffer\_upload}, \texttt{vkc\_buffer\_download}. \\
+    Own kernels & \texttt{vkc\_kernel\_create} (client-supplied SPIR-V), \texttt{vkc\_kernel\_destroy}, \texttt{vkc\_run}. \\
+    Blocks & \texttt{vkc\_scan\_create/run/destroy}, \texttt{vkc\_reduce\_create/run/destroy}, \texttt{vkc\_histogram\_create/run/destroy}, \texttt{vkc\_fft\_create/run/destroy}, \texttt{vkc\_convolver\_create/run/destroy}. \\
+    Real time & \texttt{vkc\_realtime\_create}, \texttt{vkc\_realtime\_start}, \texttt{vkc\_realtime\_stop}, \texttt{vkc\_realtime\_pop}, \texttt{vkc\_realtime\_stats\_get}, \texttt{vkc\_realtime\_destroy}. \\ \bottomrule
+  \end{tabular}
+\end{apatable}
+
+The test \texttt{vkc\_c\_api\_test} is compiled as C11 to prove that the header is plain C.
+
+\section{Tools}
+
+\begin{description}
+  \item[\texttt{vkc\_info}] lists devices and capabilities (\texttt{-{}-json} for machine output).
+  \item[\texttt{vkc\_bench}] measures latency, bandwidth, arithmetic throughput and precision, with sustained runs, median and 99th percentile; writes JSON and CSV in \texttt{bench\_out/}. Options include \texttt{-{}-device N}, \texttt{-{}-sustain SECONDS}, \texttt{-{}-quick}, \texttt{-{}-only} and \texttt{-{}-out DIR}.
+  \item[\texttt{vkc\_rtprobe}, \texttt{vkc\_fftprobe}] research probes for real-time stalls and FFT performance.
+\end{description}

@@ -1,0 +1,69 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Architecture}\label{ch:architecture}
+
+The library is a static library (\texttt{vkc}, alias \texttt{vkc::vkc}). Public headers are in \texttt{include/vkc/} and stay compatible with C++17; the implementation uses C++20. Platform-specific code is isolated so that other systems can be added later; only Linux is supported now.
+
+\section{Layers}
+
+Table~\ref{tab:layers} lists the layers from the bottom up, and Figure~\ref{fig:layers} shows how they depend on each other.
+
+\begin{apatable}{Layers of vk\_compute}{tab:layers}
+  \begin{tabular}{@{}L{1.3in}L{1.4in}L{3.4in}@{}}\toprule
+    \stubhead{Layer} & Header & Responsibility \\ \midrule
+    Loader and context & \texttt{context.hh} & Opens \texttt{libvulkan.so.1} with \texttt{dlopen}, creates the instance, enumerates GPUs into \texttt{Capabilities}, scores them and creates a \texttt{Device}. \\
+    Device and memory & \texttt{device.hh}, \texttt{memory.hh} & One logical device with one compute queue; own sub-allocator in 64~MiB blocks (dedicated allocation above 32~MiB); staging in 16~MiB chunks; direct copies for host-visible memory; storage images. \\
+    Kernels & \texttt{kernel.hh} & A \texttt{KernelSet} holds variants of one operation; the best eligible one is chosen and reported; specialization and push constants; buffer-device-address kernels; on-disk pipeline cache. \\
+    Graphs and streams & \texttt{graph.hh}, \texttt{stream.hh} & Dependencies inferred from read/write sets; one barrier per level boundary; replay without allocation; timeline-semaphore tickets. \\
+    Blocks & \texttt{blocks.hh} & \texttt{Scan}, \texttt{Reduce}, \texttt{Histogram}, \texttt{Fft}, \texttt{Convolver}. \\
+    Real time & \texttt{realtime.hh} & Worker thread replays a graph into a lock-free ring. \\
+    C interface & \texttt{vkc.h} & Complete C ABI; no exception crosses it. \\
+    Shader library & \texttt{shaders/\allowbreak include/\allowbreak vkc/*.glsl} & Exact 64-bit integers, double-double, random numbers, scan and FFT templates, included by kernels. \\ \bottomrule
+  \end{tabular}
+\end{apatable}
+
+\begin{apafigure}{Dependencies Between the Layers of vk\_compute}{fig:layers}[A layered diagram. At the top, two boxes side by side: the C interface vkc.h and the C++ headers. Below them a box for the ready-made blocks and the real-time ring. Below that, a box for graphs and streams, then a box for kernels, then a box for device and memory, and at the bottom a box for the loader and context, which opens the system Vulkan library. On the right, a separate box for the shader library points to the kernels box.]
+\figuregraphic{\figurefont\begin{tikzpicture}[
+    box/.style={draw, align=center, inner sep=4pt, minimum height=0.8cm, text width=6.2cm},
+    arr/.style={-{Stealth[length=2.4mm]}, thick}]
+  \node[box, text width=3.0cm] (c) at (-2.2,6.4) {C interface\\\texttt{vkc.h}};
+  \node[box, text width=3.0cm] (cpp) at (2.2,6.4) {C++ headers\\\texttt{vkc::}};
+  \node[box] (blocks) at (0,4.9) {Blocks and real-time ring};
+  \node[box] (graph) at (0,3.6) {Graphs, streams, tickets};
+  \node[box] (kernel) at (0,2.3) {Kernels and pipeline cache};
+  \node[box] (dev) at (0,1.0) {Device, allocator, staging, images};
+  \node[box] (ctx) at (0,-0.3) {Loader and context (\texttt{dlopen})};
+  \node[box, dashed, text width=3.2cm] (shd) at (6.2,2.3) {Shader library\\\texttt{vkc/*.glsl}};
+  \draw[arr] (c.south) -- ++(0,-0.35) -| ([xshift=-1.5cm]blocks.north);
+  \draw[arr] (cpp.south) -- ++(0,-0.35) -| ([xshift=1.5cm]blocks.north);
+  \draw[arr] (blocks) -- (graph);
+  \draw[arr] (graph) -- (kernel);
+  \draw[arr] (kernel) -- (dev);
+  \draw[arr] (dev) -- (ctx);
+  \draw[arr, dashed] (shd.west) -- (kernel.east);
+\end{tikzpicture}}
+\figurenote{Arrows point from a layer to the layer it depends on. The dashed arrow marks code that is compiled into the kernels at build time and not linked at run time.}
+\end{apafigure}
+
+\section{Memory and Synchronization}
+
+Buffers come in four memory kinds: device-local (fastest for the GPU, filled through staging), upload (host-visible, write-combined), readback (host-visible, cached) and unified (host-visible and device-local, available on integrated GPUs, so no copy is needed). The allocator keeps free ranges in two ordered maps (best fit) and merges neighbours, so a typical operation costs $O(\log n)$; the test \texttt{vkc\_range\_allocator\_test} checks 200\,000 operations against a byte-level model. Devices and buffers hold a shared reference to the context, so objects can be destroyed in any order.
+
+Asynchronous work uses timeline semaphores \parencite{khronos2024}. A \texttt{Ticket} is one semaphore value: it is cheap to copy, can be polled without blocking and can be waited on with a timeout. Work submitted to one stream runs in order; streams synchronize through tickets.
+
+\section{Kernels and Precision}
+
+Shaders live in \texttt{shaders/kernels/*.comp} and are compiled to SPIR-V by \texttt{glslc} during the build; the SPIR-V words are embedded as generated headers, so nothing is read from disk at run time. Shared GLSL code in \texttt{shaders/include/vkc/} provides the library's own 64-bit math. A kernel variant states what it needs (for example \texttt{fp64}, subgroup arithmetic, buffer addresses) and its precision class. In \texttt{Strict} mode only reproducible variants are admitted; \texttt{Fast} admits all of them. Anything that was relaxed is reported as an advisory.
+
+The FFT is a batched Stockham transform with radix-4 passes, for sizes $2^k$ with $k \le 26$ in 32- or 64-bit precision \parencite[the classic divide-and-conquer idea is described by][]{cooley1965}. Twiddle factors are computed in \texttt{long double} on the host and rounded once. The test suite checks the error against a \texttt{long double} reference and requires it to stay within $2\log_2 n$ times the machine epsilon. The scan uses a fixed association of the additions, so repeated runs give the same bits; its group-level step is the data-parallel scan of \textcite{hillis1986}.
+
+\section{The Shader Arithmetic Library}\label{sec:shaderlib}
+
+The folder \texttt{shaders/include/vkc/} holds the GLSL that kernels include. Its integer part needs the Vulkan feature \texttt{shaderInt64}, which both test GPUs have. It is not an emulation of 64-bit integers from 32-bit ones: it uses the native \texttt{uint64\_t} of GLSL and builds two larger things on top of it. The first is a 128-bit unsigned type, \texttt{vkc\_u128}, made of two 64-bit halves (\texttt{int128.glsl}); the full product of two 64-bit numbers inside it is computed from 32-bit limbs, because a 64-bit multiplication would lose the high half. The second is a stateless random generator (\texttt{random.glsl}) whose finalizer is the one of SplitMix64 \parencite{steele2014splitmix}, and the sine and cosine of a \emph{phase in turns} stored as a 64-bit integer (\texttt{math64.glsl}), where the wrap-around of the integer is the reduction modulo one turn. The floating-point part (\texttt{math64.glsl}) needs \texttt{shaderFloat64} and uses error-free transformations in the tradition of \textcite{dekker1971}: the product of two doubles is split with a fused multiply-add, and a double-double number carries about 106 bits. These routines depend only on exact IEEE 754 operations \parencite{ieee7542019}, so they give the same bits as the host mirror in \texttt{tests/math64\_ref.hh}. Chapter~\ref{ch:formal} proves the integer part.
+
+\section{Advisories}
+
+Anything that reduces quality or speed is reported as an \texttt{Advisory} with a severity (\texttt{Info}, \texttt{Warning} or \texttt{Limit}), a stable code such as \texttt{no\_fp64} or \texttt{queue\_priority\_reduced}, numeric data and an English sentence. The library never shows them; the application decides.
+
+\section{Real-Time Path}
+
+\texttt{Realtime} runs a worker thread that submits a compiled graph once per period and copies the result into a preallocated single-producer, single-consumer ring in host memory. The consumer calls \texttt{pop}, which uses only atomic operations and a memory copy; the ring does not know the device, so no Vulkan call can happen on the consumer thread. The test \texttt{vkc\_realtime\_test} checks zero allocations and zero Vulkan entries on that thread. A measured limit is documented: on a GPU that also drives the desktop, compute can stall for several milliseconds, so the ring should hold at least 16~ms (\texttt{suggest\_ring\_periods}).

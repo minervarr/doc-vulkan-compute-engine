@@ -1,0 +1,23 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array}
+\geometry{margin=2.2cm}
+\title{Decisiones de la noche (E5)}
+\date{2026-12-24}
+\begin{document}\maketitle
+
+Decisiones tomadas por el trabajador del motor E5 durante el trabajo nocturno del 2026-12-24, sin preguntar al autor (est\'a fuera). Todas son reversibles. No hay \texttt{docs/01} de decisiones en este repositorio (\texttt{docs/01} es el documento de requisitos), por eso este archivo.
+
+\begin{longtable}{@{}p{0.7cm}p{15cm}@{}}
+1 & \textbf{Registrar las 14 pruebas con ctest.} \texttt{CMakeLists.txt} solo las ten\'ia como ejecutables de \texttt{ninja check}; el cat\'alogo y las herramientas de los otros motores necesitan \texttt{add\_test}. Se a\~nadi\'o \texttt{enable\_testing()}, un \texttt{add\_test} por prueba (mismo nombre que el ejecutable) y \texttt{SKIP\_RETURN\_CODE 77} con \texttt{TIMEOUT 900}. Las pruebas no se tocaron.\\
+2 & \textbf{No cambiar las pruebas para que salgan con 77.} Hoy un salto sale con 0 y escribe SKIPPED. Cambiarlo toca el c\'odigo de las pruebas y el orquestador pidi\'o no tocar fuentes; queda declarado como hueco (manual, cap\'itulo 6) y la corrida base busca la palabra SKIPPED en la salida.\\
+3 & \textbf{Las pruebas \texttt{vkc\_catalog\_check} y \texttt{vkc\_lean\_proofs} ya est\'an registradas} (las registr\'o el orquestador; son 16 pruebas) y \texttt{tools/lean\_check.sh} fue endurecido. Corrida completa de las 16: 16 de 16 pasaron, terminada 07:22:35Z (\texttt{docs/baseline/ctest\_E5.txt}). El manual ya no pide registrar nada.\\
+4 & \textbf{El manual existente se reorden\'o} en los ocho cap\'itulos pedidos; lo que ya era cierto (arquitectura, API, importaci\'on de dispositivo, dependencia opcional) se conserv\'o y se comprob\'o contra las cabeceras. El \texttt{build/} viejo de \texttt{docs/manual} se borr\'o (artefacto ignorado por git).\\
+5 & \textbf{Lean modela lo que el c\'odigo hace.} La biblioteca no construye enteros de 64 bits con piezas de 32 (usa \texttt{uint64\_t} nativo de GLSL con \texttt{shaderInt64}); lo que s\'i hace con piezas de 32 es el producto completo $64\times64\to128$. Se prob\'o eso, la suma y la resta de 128 bits con acarreo, los desplazamientos, el generador aleatorio, la reducci\'on de fase y la cobertura de los grupos de trabajo. No se invent\'o un modelo de 32 bits que el c\'odigo no tiene.\\
+6 & \textbf{Hallazgos declarados, no corregidos:} el uniforme gaussiano que puede ser 1, el recorte a 32 bits de los hilos de la FFT, la aserci\'on vac\'ia de \texttt{blocks\_test}. Ning\'un c\'odigo fuente de la biblioteca se modific\'o.\\
+7 & \textbf{Herramientas de medida} (\texttt{vkc\_bench}, \texttt{vkc\_rtprobe}, \texttt{vkc\_fftprobe}): documentadas en el cat\'alogo pero no corridas completas (el protocolo sostenido tarda minutos y mide rendimiento, no correcci\'on); el cat\'alogo lo dice.\\
+8 & \textbf{Referencias del manual:} solo obras reales (Khronos, AGPL, Cooley y Tukey, de Moura y Ullrich, Steele, Lea y Flood, IEEE 754, Dekker, Hillis y Steele, Knuth). No se comprob\'o ninguna en l\'inea esta noche; los datos bibliogr\'aficos son los que el trabajador conoc\'ia.\\
+\end{longtable}
+\end{document}

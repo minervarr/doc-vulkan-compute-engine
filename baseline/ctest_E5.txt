@@ -1,0 +1,164 @@
+# ctest E5 2026-12-24T07:20:21Z (start derived: end 07:22:35Z minus the 134.24 s ctest reports; the orchestrator started it at about 07:21Z; no start time was recorded by the run itself) host=Linux 7.3.8-arch1-1 x86_64 (hostname command not installed) cpu=11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz commit=1bc5038 (plus the uncommitted CMakeLists.txt change that registers the 16 tests: 14 test programs and vkc_catalog_check and vkc_lean_proofs; plus the hardened tools/lean_check.sh)
+gpus=Intel(R) UHD Graphics (TGL GT1) [Mesa 26.3.1-arch3.5, no fp64, unified memory]; NVIDIA GeForce RTX 3050 Laptop GPU [driver 620.85.02, fp64]
+flags=cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug (GCC 16.2.1, CMake 4.5.1); tests built with -Wall -Wextra -Wpedantic -ffp-contract=off, vkc_fft_test also -O2; command: ctest --test-dir /home/nerio/pkg_t30/e5/build (raw output: /home/nerio/pkg_t30/e5/ctest_run16.txt, end time = its mtime 2026-12-24T07:22:35Z)
+Test project /home/nerio/pkg_t30/e5/build
+   1/16 vkc_smoke_test             PASSED      0.00 s
+   2/16 vkc_embedded_test          PASSED      0.00 s
+   3/16 vkc_context_test           PASSED      0.26 s
+   4/16 vkc_range_allocator_test   PASSED      2.12 s
+   5/16 vkc_memory_test            PASSED     20.55 s
+   6/16 vkc_kernel_test            PASSED      0.63 s
+   7/16 vkc_graph_test             PASSED      2.68 s
+   8/16 vkc_math64_test            PASSED      0.69 s
+   9/16 vkc_blocks_test            PASSED     42.58 s
+  10/16 vkc_fft_test               PASSED     34.05 s
+  11/16 vkc_realtime_test          PASSED     20.40 s
+  12/16 vkc_image_test             PASSED      5.59 s
+  13/16 vkc_import_test            PASSED      0.10 s
+  14/16 vkc_c_api_test             PASSED      0.35 s
+  15/16 vkc_catalog_check          PASSED      0.03 s
+  16/16 vkc_lean_proofs            PASSED      4.21 s
+
+Result: 100% tests passed, 0 tests failed out of 16 (ctest rc=0). Total Test time (real) = 134.24 sec. SKIPPED by ctest (rc=77): 0 tests. Failures: none.
+
+KNOWN GAP (declared, not fixed): the GPU tests print 'SKIPPED' and exit 0 when Vulkan is missing (context, memory, kernel, graph, math64, blocks, fft, realtime, image, import, c_api; smoke and range_allocator never skip; embedded prints 'embedded SKIP' when glslc was missing at build time). ctest therefore cannot tell such a skip from a pass by exit code: SKIP_RETURN_CODE 77 is set in CMakeLists.txt but only vkc_lean_proofs can really exit 77 (when lake is missing). This 16-test run was not run with -V, so the word SKIPPED was not searched in it; the verbose run of 07:03:17Z (14 tests, same host and commit, same test programs) was searched: 0 matches, so on this host no test skipped as a whole.
+PARTIAL COVERAGE (not a skip, a hardware limit declared by the tests themselves): on the Intel UHD (no fp64) the lines 'no fp64: the double-precision library cannot run here' (math64), 'no fp64: affine scan not available' (blocks) and 'no fp64: double FFT not available' (fft) appear, so the double-precision parts ran on the RTX 3050 only (the same single-GPU limit as docs/08_registro.tex V6).
+
+Meta tests: vkc_catalog_check runs python3 -I tools/check_test_catalog.py (expected 'test catalogue ok: 16 tests'); vkc_lean_proofs runs tools/lean_check.sh (hardened: re-elaborates every file with lake env lean; fails on zero axiom lines and on native_decide/bv_decide; 45 #print axioms lines seen in the check of 07:19:01Z). Both passed in this run.
+
+
+Earlier verbose run (ctest -V, 14 tests, started 2026-12-24T07:03:17Z, ended 07:05:41Z, same host and commit; times of that run: 0.00 0.00 0.31 2.66 22.98 0.91 2.33 0.93 50.99 38.52 19.41 4.64 0.12 0.25 s) kept for the detail lines below.
+Per-test summary lines of the run (from the -V output):
+  [1] smoke ok: vk_compute 1.0.0 (headers compile)
+  [2] embedded ok: fill_u32 = 225 words
+  [3] context ok: 2 device(s), first: Intel(R) UHD Graphics (TGL GT1)
+  [4] range_allocator ok: 200000 random operations match the model; fully coalesces
+  [5]   device 0: Intel(R) UHD Graphics (TGL GT1)
+  [5]     stress: 6000 operations, peak reserved 192.0 MiB in 3 blocks, after freeing: 192.0 MiB in 3 blocks
+  [5]   device 1: NVIDIA GeForce RTX 3050 Laptop GPU
+  [5]     stress: 6000 operations, peak reserved 192.0 MiB in 3 blocks, after freeing: 192.0 MiB in 3 blocks
+  [5] memory ok
+  [6]   Intel(R) UHD Graphics (TGL GT1): ok; pipeline creation cold 0.386 ms, with disk cache 0.205 ms (cache file 2180 bytes)
+  [6]   NVIDIA GeForce RTX 3050 Laptop GPU: ok; pipeline creation cold 0.625 ms, with disk cache 0.118 ms (cache file 7639 bytes)
+  [6] kernel ok
+  [7]   Intel(R) UHD Graphics (TGL GT1)
+  [7]     barriers: independent 0, chain n-1, diamond 2, readers 1, WAR 1, disjoint ranges 0
+  [7]     120 random graphs equal the sequential oracle (levels per graph: 2..12)
+  [7]     2000 replays (10 verified): C++ heap allocations 0 (changing push constants, re-recorded) and 0 (pure resubmit); Vulkan memory unchanged
+  [7]     200 rounds A -> B -> C across three streams through tickets; timeout path ok
+  [7]   NVIDIA GeForce RTX 3050 Laptop GPU
+  [7]     barriers: independent 0, chain n-1, diamond 2, readers 1, WAR 1, disjoint ranges 0
+  [7]     120 random graphs equal the sequential oracle (levels per graph: 1..13)
+  [7]     2000 replays (10 verified): C++ heap allocations 0 (changing push constants, re-recorded) and 0 (pure resubmit); Vulkan memory unchanged
+  [7]     200 rounds A -> B -> C across three streams through tickets; timeout path ok
+  [7] graph ok
+  [8]   Intel(R) UHD Graphics (TGL GT1)
+  [8]     random uniformity: chi-square 14.51 (15 d.o.f., limit 50)
+  [8]     int128 and random: bit-exact vs CPU (__int128 and SplitMix64); identical to the other device
+  [8]     no fp64: the double-precision library cannot run here (documented limit, advisory no_fp64)
+  [8]   NVIDIA GeForce RTX 3050 Laptop GPU
+  [8]     random uniformity: chi-square 14.51 (15 d.o.f., limit 50)
+  [8]     int128 and random: bit-exact vs CPU (__int128 and SplitMix64); identical to the other device
+  [8]     NVIDIA GeForce RTX 3050 Laptop GPU: bit-exact vs CPU mirror: 0 differing words of 3145728
+  [8]     max error (ulp vs long double): sin 1.117 cos 1.140 exp 0.838 log 1.682 div 0.500 sqrt 0.500; double-double relative: add 1.14e-32 mul 2.9e-32 (2^-106, 2^-105)
+  [8]     gaussian over 524288 samples: mean -0.00203 variance 1.00410
+  [8] math64 ok
+  [9]   Intel(R) UHD Graphics (TGL GT1)
+  [9]     u32 scan/reduce: 12 sizes up to 16M elements exact (in place too); histograms 2..4096 bins exact
+  [9]     no fp64: affine scan not available (advisory no_fp64)
+  [9]   NVIDIA GeForce RTX 3050 Laptop GPU
+  [9]     u32 scan/reduce: 12 sizes up to 16M elements exact (in place too); histograms 2..4096 bins exact
+  [9]     affine scan n=1        max error vs long double: GPU tree 0, sequential double 0
+  [9]     affine scan n=3        max error vs long double: GPU tree 1.34e-16, sequential double 1.34e-16
+  [9]     affine scan n=511      max error vs long double: GPU tree 2.36e-15, sequential double 1.47e-15
+  [9]     affine scan n=512      max error vs long double: GPU tree 2.36e-15, sequential double 1.47e-15
+  [9]     affine scan n=513      max error vs long double: GPU tree 2.36e-15, sequential double 1.47e-15
+  [9]     affine scan n=1000     max error vs long double: GPU tree 2.36e-15, sequential double 2.87e-15
+  [9]     affine scan n=1048653  max error vs long double: GPU tree 5.48e-14, sequential double 5.55e-14
+  [9]     3150 repetitions (150 x 1048653 maps, 3000 x 3000 maps) bit-identical; reduce equals the last scan element within rounding
+  [9] blocks ok
+  [10]     reference FFT equals the naive DFT (n = 1..256)
+  [10]   Intel(R) UHD Graphics (TGL GT1)
+  [10]     f32 n=2^0  batch=8      forward err 0 (bound 1.19e-07, 0.00 of it)  round trip 0
+  [10]     f32 n=2^1  batch=8      forward err 3.52e-08 (bound 1.19e-07, 0.30 of it)  round trip 3.61e-08
+  [10]     f32 n=2^2  batch=8      forward err 7.63e-08 (bound 2.38e-07, 0.32 of it)  round trip 5.68e-08
+  [10]     f32 n=2^10 batch=8      forward err 1.07e-07 (bound 1.19e-06, 0.09 of it)  round trip 1.51e-07
+  [10]     f32 n=2^12 batch=8      forward err 1.19e-07 (bound 1.43e-06, 0.08 of it)  round trip 1.67e-07
+  [10]     f32 n=2^16 batch=8      forward err 1.4e-07 (bound 1.91e-06, 0.07 of it)  round trip 1.97e-07
+  [10]     f32 n=2^20 batch=1      forward err 1.56e-07 (bound 2.38e-06, 0.07 of it)  round trip 2.21e-07
+  [10]     f32 n=2^24 batch=1      forward err 1.72e-07 (bound 2.86e-06, 0.06 of it)  round trip 2.43e-07
+  [10]     f32 n=2^10 batch=5000   forward err 1.08e-07 (bound 1.19e-06, 0.09 of it)  round trip 1.51e-07
+  [10]     f32 conv lx=100000   taps=1      (FFT 2048) error vs direct sum 1.54e-07
+  [10]     f32 conv lx=3        taps=1000   (FFT 4096) error vs direct sum 1.27e-07
+  [10]     f32 conv lx=1000000  taps=4097   (FFT 32768) error vs direct sum 2.26e-07
+  [10]     no fp64: double FFT not available (advisory no_fp64)
+  [10]   NVIDIA GeForce RTX 3050 Laptop GPU
+  [10]     f32 n=2^0  batch=8      forward err 0 (bound 1.19e-07, 0.00 of it)  round trip 0
+  [10]     f32 n=2^1  batch=8      forward err 3.93e-08 (bound 1.19e-07, 0.33 of it)  round trip 4.65e-08
+  [10]     f32 n=2^2  batch=8      forward err 4.03e-08 (bound 2.38e-07, 0.17 of it)  round trip 3.46e-08
+  [10]     f32 n=2^10 batch=8      forward err 1.1e-07 (bound 1.19e-06, 0.09 of it)  round trip 1.52e-07
+  [10]     f32 n=2^12 batch=8      forward err 1.19e-07 (bound 1.43e-06, 0.08 of it)  round trip 1.69e-07
+  [10]     f32 n=2^16 batch=8      forward err 1.39e-07 (bound 1.91e-06, 0.07 of it)  round trip 1.97e-07
+  [10]     f32 n=2^20 batch=1      forward err 1.56e-07 (bound 2.38e-06, 0.07 of it)  round trip 2.21e-07
+  [10]     f32 n=2^24 batch=1      forward err 1.72e-07 (bound 2.86e-06, 0.06 of it)  round trip 2.43e-07
+  [10]     f32 n=2^10 batch=5000   forward err 1.09e-07 (bound 1.19e-06, 0.09 of it)  round trip 1.51e-07
+  [10]     f32 conv lx=100000   taps=1      (FFT 2048) error vs direct sum 1.51e-07
+  [10]     f32 conv lx=3        taps=1000   (FFT 4096) error vs direct sum 1.08e-07
+  [10]     f32 conv lx=1000000  taps=4097   (FFT 32768) error vs direct sum 2.26e-07
+  [10]     f64 n=2^0  batch=8      forward err 0 (bound 2.22e-16, 0.00 of it)  round trip 0
+  [10]     f64 n=2^1  batch=8      forward err 5.65e-17 (bound 2.22e-16, 0.25 of it)  round trip 5.66e-17
+  [10]     f64 n=2^10 batch=8      forward err 1.97e-16 (bound 2.22e-15, 0.09 of it)  round trip 2.76e-16
+  [10]     f64 n=2^16 batch=8      forward err 2.54e-16 (bound 3.55e-15, 0.07 of it)  round trip 3.58e-16
+  [10]     f64 n=2^20 batch=1      forward err 2.87e-16 (bound 4.44e-15, 0.06 of it)  round trip 4.05e-16
+  [10]     f64 n=2^24 batch=1      forward err 3.17e-16 (bound 5.33e-15, 0.06 of it)  round trip 4.46e-16
+  [10]     f64 n=2^9  batch=3000   forward err 1.88e-16 (bound 2e-15, 0.09 of it)  round trip 2.6e-16
+  [10]     f64 conv lx=1000000  taps=4097   (FFT 32768) error vs direct sum 4.02e-16
+  [10]     f64 conv lx=50000    taps=100000 (FFT 524288) error vs direct sum 2.63e-16
+  [10] fft ok
+  [11]   Intel(R) UHD Graphics (TGL GT1)
+  [11]     256 frames @ 48000 Hz (period 5.33 ms, ring 6 = 32.0 ms): rendered 606, popped 600, underruns 0; submit->ring p50 198 us, p99 428 us, max 6543 us; consumer allocations 0, Vulkan entries 0
+  [11]     64 frames @ 48000 Hz (period 1.33 ms, ring 6 = 8.0 ms): rendered 1505, popped 1500, underruns 0; submit->ring p50 182 us, p99 277 us, max 475 us; consumer allocations 0, Vulkan entries 0
+  [11]     64 frames @ 48000 Hz (period 1.33 ms, ring 12 = 16.0 ms): rendered 1511, popped 1500, underruns 0; submit->ring p50 187 us, p99 290 us, max 461 us; consumer allocations 0, Vulkan entries 0
+  [11]     matmul 1x1x1: max error relative to sum |a b| 4.97e-10 (0.0 eps)
+  [11]     matmul 16x16x16: max error relative to sum |a b| 1.24e-07 (2.1 eps)
+  [11]     matmul 17x33x19: max error relative to sum |a b| 1.33e-07 (2.2 eps)
+  [11]     matmul 100x130x70: max error relative to sum |a b| 1.03e-07 (1.7 eps)
+  [11]     matmul 512x512x512: max error relative to sum |a b| 2.25e-07 (3.8 eps)
+  [11]     matmul 1000x1000x1000: max error relative to sum |a b| 1.74e-07 (2.9 eps)
+  [11]   NVIDIA GeForce RTX 3050 Laptop GPU
+  [11]     256 frames @ 48000 Hz (period 5.33 ms, ring 6 = 32.0 ms): rendered 606, popped 600, underruns 0; submit->ring p50 581 us, p99 1789 us, max 2253 us; consumer allocations 0, Vulkan entries 0
+  [11]     64 frames @ 48000 Hz (period 1.33 ms, ring 6 = 8.0 ms): rendered 1505, popped 1500, underruns 0; submit->ring p50 713 us, p99 2310 us, max 2451 us; consumer allocations 0, Vulkan entries 0
+  [11]     64 frames @ 48000 Hz (period 1.33 ms, ring 12 = 16.0 ms): rendered 1512, popped 1500, underruns 0; submit->ring p50 748 us, p99 2287 us, max 2565 us; consumer allocations 0, Vulkan entries 0
+  [11]     matmul 1x1x1: max error relative to sum |a b| 2.96e-08 (0.5 eps)
+  [11]     matmul 16x16x16: max error relative to sum |a b| 1.08e-07 (1.8 eps)
+  [11]     matmul 17x33x19: max error relative to sum |a b| 1.26e-07 (2.1 eps)
+  [11]     matmul 100x130x70: max error relative to sum |a b| 1.35e-07 (2.3 eps)
+  [11]     matmul 512x512x512: max error relative to sum |a b| 1.7e-07 (2.9 eps)
+  [11]     matmul 1000x1000x1000: max error relative to sum |a b| 2.01e-07 (3.4 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 1.65e-07 (2.8 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 1.65e-07 (2.8 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 2.16e-07 (3.6 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 2.16e-07 (3.6 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 1.92e-07 (3.2 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 1.92e-07 (3.2 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 1.69e-07 (2.8 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 1.69e-07 (2.8 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 1.83e-07 (3.1 eps)
+  [11]     matmul 700x700x700: max error relative to sum |a b| 1.83e-07 (3.1 eps)
+  [11]     two devices used concurrently from two threads: results correct
+  [11] realtime ok
+  [12]   Intel(R) UHD Graphics (TGL GT1)
+  [12]     upload/download round trips exact: 5 sizes up to 4096x4096 (64 MiB RGBA32F, several staging chunks) x 2 formats
+  [12]     image kernel 1001x513: 0 texels differ from the CPU
+  [12]   NVIDIA GeForce RTX 3050 Laptop GPU
+  [12]     upload/download round trips exact: 5 sizes up to 4096x4096 (64 MiB RGBA32F, several staging chunks) x 2 formats
+  [12]     image kernel 1001x513: 0 texels differ from the CPU
+  [12] image ok
+  [13]   imported Intel(R) UHD Graphics (TGL GT1) (family 0, queue 0): copy ok
+  [13] import ok
+  [14]   vk_compute 1.0.0 from C
+  [14]   Intel(R) UHD Graphics (TGL GT1) (fp64: no)
+  [14]     realtime: 52 periods rendered, 50 popped from C, p50 85 us
+  [14]   NVIDIA GeForce RTX 3050 Laptop GPU (fp64: yes)
+  [14]     realtime: 50 periods rendered, 50 popped from C, p50 27 us
+  [14] c_api ok

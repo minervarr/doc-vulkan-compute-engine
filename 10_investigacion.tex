@@ -1,0 +1,101 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{Investigación de causas y mejoras tras la versión 1.0}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+% SPDX-License-Identifier: AGPL-3.0-only
+
+Objetivo (orden del autor): investigar \emph{por qué} ocurrían las tres limitaciones medidas en la 1.0 y mejorarlas.
+Método: una hipótesis, un experimento que la pueda desmentir, la cifra antes y después, y las pruebas completas
+(\texttt{ninja check}, \emph{release} y depuración con capas de validación). Hardware: Intel UHD (TGL GT1, Mesa 26.3.1) y NVIDIA
+RTX 3050 Laptop (controlador 620.85), Linux, procesador en gobernador \texttt{powersave}.
+
+\section{Colas de latencia de la RTX con periodos de 1.33~ms}
+
+\paragraph{Síntoma.} 64 muestras a 48~kHz con un anillo de 6 periodos (8~ms): de 28 a 49 \emph{underruns} de 1500 en la RTX
+(p99 $\approx 8.6$~ms) y ninguno en la Intel. Ocurría en la mitad de las ejecuciones (4 de 8 con el anillo de 8~ms).
+
+\paragraph{Hipótesis descartadas o no necesarias.}
+\begin{itemize}
+  \item \emph{Compilación en depuración}: se repite igual en \emph{release}.
+  \item \emph{Reloj de la GPU en reposo} (estaba en P8, 210~MHz): durante la prueba sube a P0 (1500~MHz) y la mediana es de 40 a 100~\textmu s;
+        no es la causa de la cola.
+\end{itemize}
+
+\paragraph{Causa encontrada.} Sonda \texttt{tools/vkc\_rtprobe} (reparte el tiempo entre \texttt{submit} y \texttt{wait}):
+el envío tarda de 5 a 30~\textmu s siempre; \textbf{la espera de la GPU} tarda de 4 a 10~ms en ráfagas (2--26 de 3000 periodos según la ejecución).
+\texttt{nvidia-smi} muestra que \textbf{el compositor (\texttt{sway}) usa la misma RTX} (tipo \texttt{C+G}): la GPU reparte el tiempo entre su contexto
+gráfico y el de cómputo, y un envío que llega mientras corre el otro contexto espera su turno. En la Intel las ráfagas no aparecen (2 de 3000,
+las del arranque). Con el ajuste de espera ocupada en vez de dormida las ráfagas bajan pero no desaparecen (4 de 3000): el hilo no es el culpable.
+
+\paragraph{Un defecto real de la biblioteca (corregido).} \texttt{StreamPriority::Realtime} se aceptaba y \textbf{no hacía nada}: nunca se pedía prioridad
+global de cola. Ahora \texttt{DeviceRequirements::queue\_priority} (\texttt{Normal}, \texttt{High}, \texttt{Realtime}) pide
+\texttt{VK\_KHR\_global\_priority} y baja un escalón cada vez que el controlador la rechaza con \texttt{VK\_ERROR\_NOT\_PERMITTED}; el nivel obtenido
+es \texttt{Device::queue\_priority()} y la rebaja se avisa con \texttt{queue\_priority\_reduced}. \textbf{Medido: ambas GPU rechazan High y Realtime sin
+privilegios} (ni siquiera \texttt{High}), de modo que \emph{en este equipo no mejora nada}; con \texttt{CAP\_SYS\_NICE} (Mesa) puede ayudar a la Intel, y no se ha podido
+probar. No se afirma una mejora que no se ha medido.
+
+\paragraph{Mitigación medida.} El atasco máximo observado fue 9.97~ms. Un anillo de 12 periodos (16~ms) a 1.33~ms: \textbf{0 \emph{underruns}
+en 4 de 4 ejecuciones} en ambas GPU (con el de 8~ms: 28, 41, 31 y 46 en las ejecuciones con atasco). La prueba \texttt{realtime} lo comprueba ahora
+(\texttt{assert(underruns == 0)} para anillos $\ge16$~ms) y existe \texttt{suggest\_ring\_periods(peor\_atasco, periodo)}. Regla para el programa final:
+una GPU que también dibuja el escritorio necesita al menos 12~ms de anillo, por rápido que sea el núcleo; es un límite del hardware que debe avisarse al usuario.
+
+\section{\emph{Scan} en la Intel UHD (43\,\% de la copia)}
+
+\paragraph{Hipótesis previa.} Cargas no coalescidas y Hillis--Steele con 8 barreras. \textbf{Dato que ya existía y la separa en dos}:
+la reducción (solo la pasada 0: sin escrituras) estaba también al 38\,\%, mientras el histograma, que lee con zancada 256, llegaba a 34~GB/s.
+La causa dominante son por tanto las \textbf{cargas} (cada hilo leía 8 elementos contiguos; los hilos vecinos quedaban a 32~B), no las barreras.
+
+\paragraph{Cambio.} \texttt{vkc\_chunk} carga y guarda \textbf{coalescido} pasando por un área de memoria compartida (con relleno de un elemento por 32
+contra conflictos de banco), la misma que usa Hillis--Steele (no se pasa del límite de 48~KiB aun con los mapas afines). Para el \emph{scan} afín
+(48~B por elemento, 2 por hilo) la ruta antigua es mejor (383 contra 362~Mmapas/s con la nueva) y queda activa con \texttt{VKC\_SCAN\_STAGE 0}.
+
+\begin{longtable}{@{}p{5.2cm}p{3.4cm}p{3.4cm}p{3cm}@{}}
+\textbf{Cifra (5~s sostenidos)} & \textbf{Antes} & \textbf{Después} & \textbf{Factor}\\\hline
+Intel \emph{scan} \texttt{u32} (tráfico $3N$) & 16.2~GB/s (44\,\% de la copia) & 28.7~GB/s (77\,\%) & 1.77\\
+Intel reducción & 14.1~GB/s (38\,\%) & 22.7~GB/s (61\,\%) & 1.61\\
+RTX \emph{scan} \texttt{u32} & 110.3~GB/s & 159.7 a 163.1~GB/s & 1.45\\
+RTX \emph{scan} afín f64 & 384~Mmapas/s & 383~Mmapas/s & 1.00\\
+\end{longtable}
+
+\textbf{Meta del 70\,\% de la copia: cumplida en las dos GPU.} Matiz honesto: en la RTX el tráfico contado ($3N$) da 104\,\% de la copia, lo que indica que
+parte de las lecturas de la tercera pasada se sirven desde la caché L2; la cifra defendible es la \emph{efectiva} ($2N$): 106.5~GB/s frente a ~154 de copia (69\,\%).
+Resultados idénticos bit a bit que antes (mismas pruebas: \emph{scan} exacto en 12 tamaños, afín con el mismo error $5.5\cdot10^{-14}$, 3150 repeticiones iguales).
+
+\section{Rendimiento de la FFT (no tenía ninguna cifra)}
+
+\paragraph{Medida} (\texttt{tools/vkc\_fftprobe}, $2^{23}$ puntos por ejecución repartidos en lotes, mediana de ejecuciones durante 2~s):
+cada pasada radix-2 recorre toda la memoria, así que el tiempo es casi proporcional a $\log_2 n$ pasadas. La RTX mueve de 117 a 171~GB/s por pasada
+(a la altura de la copia medida) y la Intel unos 36~GB/s: \textbf{el límite es el número de pasadas, no el cómputo}. Frente al suelo teórico (una lectura y una escritura),
+la versión radix-2 estaba al 3--14\,\% (RTX) y 0.6--2.8\,\% (Intel).
+
+\paragraph{Cambio.} Pasadas \textbf{radix-4} (\texttt{VKC\_KERNEL 4}; mitad de pasadas de memoria; una radix-2 final si $\log_2 n$ es impar). Los twiddles
+siguen saliendo de la misma tabla de $n/2$ entradas (con $w^{m+n/2}=-w^m$): ningún redondeo nuevo. \textbf{Precisión: igual o mejor} (menos redondeos):
+f32 $2^{24}$ $1.84\to1.72\cdot10^{-7}$; f64 $3.37\to3.17\cdot10^{-16}$ (0.06 de la cota); convolución f32 $2.3\cdot10^{-7}$; la prueba \texttt{fft} pasa entera.
+
+\begin{longtable}{@{}p{4.4cm}p{2.6cm}p{2.6cm}p{2.6cm}p{2.4cm}@{}}
+\textbf{FFT (tiempo por $2^{23}$ puntos)} & \textbf{Antes} & \textbf{Después} & \textbf{Factor} & \textbf{GFLOP/s}\\\hline
+RTX f32, $n=2^{20}$ & 19.6~ms & 10.5~ms & 1.86 & 80\\
+RTX f32, $n=2^{23}$ & 26.4~ms & 15.7~ms & 1.68 & 62\\
+RTX f32, $n=2^{8}$ & 6.4~ms & 3.3~ms & 1.93 & 101\\
+RTX f64, $n=2^{20}$ & 35.9~ms & 21.7~ms & 1.66 & 39\\
+Intel f32, $n=2^{20}$ & 75.1~ms & 42.6~ms & 1.76 & 20\\
+\end{longtable}
+
+Queda por hacer (y por qué merece la pena): el suelo es de $0.9$~ms para $2^{23}$ puntos f32 a 150~GB/s; la RTX está a 3.7--17$\times$ de él. Radix-8 daría otra
+reducción de un tercio de pasadas; una versión por memoria compartida (varias etapas por grupo, con una formulación Cooley--Tukey en lugar de Stockham, cuyas primeras
+etapas no son locales) se acercaría al suelo. Las cifras se dan en GFLOP/s con el convenio $5N\log_2 N$.
+
+\section{Lo que sigue sin resolver tras esta investigación}
+\begin{itemize}
+  \item Prioridad global de cola: sin privilegios no se pudo probar si ayuda; \textbf{no está medido} que mejore la cola de la RTX.
+  \item Las ráfagas de la RTX dependen de la actividad del compositor (de 2 a 26 por cada 3000 periodos): la regla es el tamaño del anillo, no una garantía de latencia.
+  \item Verificación de fp64 en una segunda GPU; FFT radix-8 y por memoria compartida; el resto de docs/07.
+\end{itemize}
+
+\end{document}

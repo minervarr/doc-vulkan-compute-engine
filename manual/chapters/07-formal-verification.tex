@@ -1,0 +1,64 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Formal Verification}\label{ch:formal}
+
+This chapter lists the theorems that were proved in Lean~4 \parencite{demoura2021lean4} about the integer arithmetic and the work-splitting formulas of the library. Lean proves a \emph{model} of each formula, written in unbounded natural numbers, and not the shader or the C++ itself. Each theorem therefore names the code it models, with file and line, and the test that covers the gap between the model and the code (it is written in the documentation comment of the theorem). Where no test covers the gap, the theorem says so. A theorem is never used alone to justify a change of behaviour.
+
+\section{What Is Checked and How}\label{sec:leanhow}
+
+Table~\ref{tab:lean-files} shows which Lean file models which code, and which test covers the gap of each file.
+
+The proofs live in \texttt{proofs/} and use only the Lean standard library: no external packages. The command \texttt{sh tools/lean\_check.sh} (also the CTest test \texttt{vkc\_lean\_proofs}) builds them and fails on any \texttt{sorry}, on any axiom outside \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}, and on any build error. The script is hardened: it takes an optional project folder, elaborates every Lean file again with \texttt{lake env lean} so that the axioms are read from fresh output even when the build is cached, and fails when no \texttt{\#print axioms} line is seen at all. The tactics \texttt{native\_decide} and \texttt{bv\_decide} are not used, because they add an axiom (the script fails if either appears in a source file). The file \texttt{proofs/VkcProofs/Axioms.lean} prints the axioms of every theorem. The script exits with 77 when \texttt{lake} is not installed. The last run (2026-12-24, Lean 4.37.1) ended with ``lean\_check ok: build passed, no sorry, axioms within the allowed set, 45 \texttt{\#print axioms} lines seen.'' The failure paths were tried (mutation test of the script): a file with \texttt{sorry}, a file with a new axiom and a file that uses \texttt{native\_decide} each make the script exit with 1.
+
+A uint64 of the shader is modelled as a natural number below $2^{64}$ and each GLSL operation as GLSL defines it: addition, subtraction and multiplication wrap modulo $2^{64}$, a left shift loses the bits that leave, and a shift count of 64 or more is undefined (so each theorem has to show that the shader never uses one).
+
+\begin{apatable}{Lean Files and the Code They Model}{tab:lean-files}
+  \begin{tabular}{@{}L{1.3in}L{2.6in}L{2.2in}@{}}
+    \toprule
+    \stubhead{File} & Models & Gap covered by \\
+    \midrule
+    \texttt{Int128.lean} & \texttt{vkc\_add128}, \texttt{vkc\_sub128}, \texttt{vkc\_mul64}, \texttt{vkc\_shl128}, \texttt{vkc\_shr128} in \texttt{int128.glsl:10-35} & \texttt{vkc\_math64\_test}: 12 words per input against \texttt{unsigned \_\_int128} \\
+    \texttt{Random.lean} & \texttt{vkc\_mix64}, \texttt{vkc\_random\_u64}, \texttt{vkc\_random\_unit} in \texttt{random.glsl:9-20}; the uniform of \texttt{random\_gauss.glsl:9} & \texttt{vkc\_math64\_test} for the bits; no test for the Gaussian edge \\
+    \texttt{Phase.lean} & The integer reduction of \texttt{vkc\_sincos\_turns} in \texttt{math64.glsl:87-92} & \texttt{vkc\_math64\_test} (RTX 3050 only) \\
+    \texttt{Dispatch.lean} & \texttt{ceilDiv} in \texttt{blocks.cc} and \texttt{dim2}, \texttt{step\_push} in \texttt{blocks.cc:236-300} with \texttt{fft.glsl:24} & \texttt{vkc\_blocks\_test}, \texttt{vkc\_fft\_test} up to about $2^{23}$ threads \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{The model uses natural numbers without a bound, so the wrap-around of 32-bit integers and the rounding of floating-point numbers are outside it, except where a theorem states a bound or models a rounding rule explicitly.}
+\end{apatable}
+
+\section{128-Bit Arithmetic From 64-Bit Halves}
+
+The shader library does not build 64-bit integers from 32-bit ones: it uses the native \texttt{uint64\_t} and builds a 128-bit type from two of them (Section~\ref{sec:shaderlib}). Its pieces are the following, and each has a theorem.
+
+\begin{itemize}
+  \item \textbf{Addition and carry} (\texttt{add128\_carry\_iff}, \texttt{add128\_val}). The test \texttt{lo < a.lo} that the code uses as the carry is true exactly when the sum of the low halves reached $2^{64}$, and the whole result equals $(A+B) \bmod 2^{128}$ with both halves below $2^{64}$.
+  \item \textbf{Subtraction and borrow} (\texttt{sub128\_add}, \texttt{sub128\_exact}). Adding the difference to $B$ gives $A$ modulo $2^{128}$, and when $B \le A$ the difference is the exact $A-B$.
+  \item \textbf{Full product} (\texttt{mul128\_exact}). For any two uint64 values, \texttt{vkc\_mul64} returns exactly $a\cdot b$, as a 128-bit number. The proof follows the code: the four partial products of 32-bit limbs each stay below $2^{64}$, so none wraps; the middle column is below $2^{34}$; and the final sum of the high half does not wrap because the maximum of the partial products is $(2^{32}-1)^2$. The \texttt{|} that joins the low limb and the shifted middle column is shown to be an addition because its operands occupy disjoint bits.
+  \item \textbf{Shifts} (\texttt{shl128\_val}, \texttt{shr128\_val}, \texttt{shift\_counts\_in\_range}). For every count $n<128$ the left shift equals $(A\cdot 2^n) \bmod 2^{128}$ and the right shift equals $\lfloor A/2^n\rfloor$, and every count handed to a 64-bit shift (that is $n-64$, $n$ and $64-n$) is below 64 in the branch where it is used, so the undefined case of GLSL is never reached. The case $n=0$ is special in the code for exactly this reason: $64-n$ would be 64.
+\end{itemize}
+
+Finding: none. The code is correct for every input of the model. The test \texttt{vkc\_math64\_test} compares the GPU with the CPU on $2^{18}$ random inputs; the theorems add the inputs that the random sample does not reach, such as carries at the exact boundary.
+
+\section{Random Numbers}
+
+\texttt{vkc\_mix64} is the finalizer of SplitMix64 \parencite{steele2014splitmix}. The proofs show that its three constants are odd, hence coprime to $2^{64}$ (\texttt{consts\_coprime}); that multiplication by such a constant is injective modulo $2^{64}$ (\texttt{mulw\_injective}); that $x\oplus(x\gg s)$ is injective for $s>0$ (\texttt{xorshift\_injective}); and, composing them, that \texttt{vkc\_mix64} is injective on all uint64 values (\texttt{mix64\_injective}). As a consequence, for a fixed key, \emph{two different counters never give the same 64-bit value} (\texttt{randomU64\_injective\_in\_counter}): the stream has no repeat before $2^{64}$ draws. The integer fed to the conversion in \texttt{vkc\_random\_unit} is below $2^{53}$ (\texttt{unit\_integer\_below\_2\_53}), so it is exact as a double and the unit number is in $[0,1)$.
+
+\subsection{Finding: the Gaussian Uniform Can Be Exactly 1} The generator of Gaussian numbers forms $u=(\texttt{double}(q)+0.5)\cdot2^{-53}$ with $q$ a 53-bit integer, and its comment says that $u$ is in $(0,1)$. For $q\ge2^{52}$ the doubles are the integers, so $q+\tfrac12$ is not representable (\texttt{half\_not\_integer}) and the sum is rounded to the even neighbour. For the largest value $q=2^{53}-1$ the result is $2^{53}$ and $u=1$ (\texttt{gauss\_u\_can\_be\_one}); for every smaller $q$ it stays below 1 (\texttt{gauss\_u\_below\_one}). The rounding rule (ties to even) is part of the model; to check that the machine behaves like it, a C program run on this host printed \texttt{1} for \texttt{(double)(2\^{}53-1)+0.5} scaled by $2^{-53}$ and 0.99999999999999978 for $q=2^{53}-2$. The event has probability $2^{-53}$ per sample and the consequence is harmless: the logarithm of 1 is 0, so the radius is 0 and both outputs are 0, finite values. No test draws that event, and the claim that the \emph{shader} gives the same rounding was not run on the GPU. It is a finding, declared and not fixed, because this work does not change shader sources.
+
+\section{Phase Reduction}
+
+\texttt{vkc\_sincos\_turns} takes a phase in turns as a uint64, where one turn is $2^{64}$. The proofs cover the integer part of its first lines. The phase splits into a quadrant below 4 and a 62-bit remainder (\texttt{phase\_split}); the mirrored angle $g$ is at most $2^{61}$ and satisfies $g+f=2^{62}$ when the mirror flag is set and $g=f$ otherwise (\texttt{gang\_range}); the two halves $g_{hi}$ and $g_{lo}$ add up to $g$, with $g_{hi}$ a multiple of $2^{31}$ whose multiplier is at most $2^{30}$ and $g_{lo}<2^{31}$, so both conversions to double are exact (\texttt{split\_exact}); and distinct phases give distinct triples of quadrant, flag and $g$ (\texttt{reduction\_injective}), so the reduction loses no bit. The polynomial that follows is floating-point and is not modelled; \texttt{vkc\_math64\_test} compares it bit by bit with the CPU mirror and measures its error against \texttt{long double}, on the RTX 3050 only.
+
+\section{Workgroup Counts}
+
+The ceiling division \texttt{(n + b - 1) / b} that sizes the dispatches of scan, reduce and histogram covers all items and not a whole group more (\texttt{ceilDiv\_covers}), is the least such count (\texttt{ceilDiv\_minimal}), and is 0 only for $n=0$ (\texttt{ceilDiv\_zero\_iff}). For the FFT kernels, the function \texttt{dim2} splits \texttt{total} threads into a two-dimensional grid of groups of 256 threads, at most 32768 groups wide. Every item below \texttt{total} has a thread (\texttt{every\_item\_has\_a\_thread}), two different threads never share an index (\texttt{lin\_injective}), and every thread index is below $gx\cdot gy\cdot256$ (\texttt{lin\_lt}). For any total below $2^{32}$ the grid has at most 512 rows, far below the Vulkan minimum of 65535 groups per dimension, and the largest thread index stays below $2^{32}$, so the 32-bit arithmetic of the shader does not wrap (\texttt{grid\_bounds}, \texttt{lin\_below\_2\_32}).
+
+\subsection{Finding (Latent): the 32-Bit Thread Count} The function \texttt{step\_push} (\texttt{blocks.cc:297-300}) stores \texttt{batch * n / 2} (or \texttt{/ 4}) in a 32-bit push constant with \texttt{static\_cast}, and \texttt{Fft::create} checks only that the buffers are large enough. For a count of $2^{32}$ or more the value is truncated to a smaller one (\texttt{trunc32\_loses}), and the guard \texttt{lin >= total} of the shader would then skip threads silently. Such a transform needs a buffer of at least 64~GiB for single precision, and the largest device-local heap of this host is 11.5~GiB, so no test and no use on this machine reaches it. It is declared, not fixed.
+
+\section{Limits of These Proofs}
+
+\begin{itemize}
+  \item The model has no IEEE rounding, no NaN and no infinities, except the explicit tie-to-even rule of the Gaussian finding.
+  \item The proofs say nothing about the compiler or the driver: that \texttt{glslc} and the GPU execute \texttt{uint64\_t} as the model says is covered only by the bit-exact tests on the two devices.
+  \item The floating-point routines (double-double, exponential, logarithm, division, square root and the polynomials of sine and cosine) are not proved; their error is measured by \texttt{vkc\_math64\_test}.
+  \item The theorems about the C++ side stop at the formulas of the work split. The allocator, the graph barriers and the real-time ring are checked by tests only.
+\end{itemize}

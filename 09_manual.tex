@@ -1,0 +1,63 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{vk\_compute 1.0: manual de uso}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Qué es}
+Una biblioteca de cómputo con Vulkan para C++20 y C. No dibuja nada: ejecuta núcleos de cálculo (\emph{compute shaders}) con memoria, sincronización y bloques ya hechos. No usa bibliotecas externas: solo las cabeceras de Vulkan del sistema (al compilar), \texttt{libvulkan.so.1} cargada con \texttt{dlopen} (al ejecutar) y \texttt{glslc} (solo al compilar, para embeber los núcleos). Licencia AGPL-3.0-only.
+
+\section*{Compilar y usar}
+\begin{Verbatim}[fontsize=\small,frame=single]
+cmake --preset linux-debug && ninja -C build/linux_debug check     # 13 pruebas
+# desde otro proyecto (submodulo):
+add_subdirectory(third_party/vk_compute)        # solo construye la biblioteca
+target_link_libraries(mi_app PRIVATE vkc::vkc)
+\end{Verbatim}
+Ejemplo mínimo que compila solo: \texttt{examples/add\_subdirectory} (suma de prefijos de un millón de unos, comprobada).
+
+\section*{Conceptos (API de C++, \texttt{include/vkc/})}
+\begin{longtable}{@{}p{3.6cm}p{12cm}@{}}
+\texttt{Context} & Abre el cargador y enumera dispositivos (\texttt{enumerate}); \texttt{create\_device(DeviceRequirements)} elige el mejor que cumpla los requisitos y explica cada concesión con \texttt{Advisory}.\\
+\texttt{Device} & Hilo-seguro. Buffers (\texttt{create\_buffer}, \texttt{upload}, \texttt{download}), imágenes de almacenamiento, núcleos (\texttt{create\_kernel}, \texttt{run} bloqueante), grafos (\texttt{compile}), flujos (\texttt{create\_stream}), caché de \emph{pipelines} en disco, presupuesto de memoria.\\
+\texttt{Buffer}, \texttt{Image} & Memoria propia (asignador propio, bloques de 64~MiB, \emph{staging} en trozos de 16~MiB). Tipos: \texttt{DeviceLocal}, \texttt{Upload}, \texttt{Readback}, \texttt{Unified}. Cada objeto mantiene vivo lo que necesita: pueden destruirse en cualquier orden (los bloques de \texttt{blocks::} exigen que sus buffers vivan más que ellos).\\
+\texttt{KernelSet} & Variantes de un mismo núcleo (necesidades, precisión, \texttt{quality\_rank}); se elige la mejor elegible y se avisa si se cae a una peor.\\
+\texttt{Graph}, \texttt{CompiledGraph} & Dependencias inferidas de los rangos leídos/escritos; una barrera por nivel; se graba una vez y se reenvía sin asignaciones (\texttt{set\_push}, \texttt{set\_groups}).\\
+\texttt{Stream}, \texttt{Ticket} & Trabajo asíncrono ordenado; un \texttt{Ticket} es un valor de semáforo temporal (consultable sin bloquear, esperable, usable para unir flujos).\\
+\texttt{blocks::} & \texttt{Scan} (suma \texttt{u32}; composición de transformaciones afines $2\times2$ en doble), \texttt{Reduce}, \texttt{Histogram}, \texttt{Fft} (simple/doble, por lotes, $2^k\le2^{26}$), \texttt{Convolver} (solapamiento-y-guardado).\\
+\texttt{Realtime} & Hilo trabajador + anillo SPSC; el consumidor (\texttt{pop}) no asigna ni llama a Vulkan.\\
+\end{longtable}
+
+\section*{ABI de C (\texttt{include/vkc/vkc.h})}
+Mango opaco por objeto, sin excepciones, cada llamada devuelve \texttt{vkc\_status} y \texttt{vkc\_last\_error()} da el mensaje (por hilo). Cubre contexto, dispositivo, buffers, núcleos propios (SPIR-V compilado por el cliente), \texttt{vkc\_run}, \emph{scan}/reducción/histograma, FFT, convolución y el anillo de tiempo real. Probada con un programa en C puro (\texttt{tests/c\_api\_test.c}) en las dos GPU. Quedan fuera de la ABI de C: grafos, flujos y tickets, e imágenes (usar la API de C++).
+
+\section*{Avisos de hardware (\texttt{Advisory})}
+\texttt{device\_selected}, \texttt{device\_excluded}, \texttt{no\_fp64}, \texttt{no\_strict\_float}, \texttt{unified\_memory}, \texttt{software\_device}, \texttt{no\_pipeline\_cache}, \texttt{variant\_excluded}, \texttt{kernel\_variant\_fallback}, \texttt{no\_eligible\_variant}. El cliente debe mostrárselos al usuario. Ejemplo medido: la Intel UHD no tiene doble precisión; \texttt{ScanKind::AffineF64} y \texttt{FftPrecision::F64} fallan allí con un error claro, no con resultados aproximados.
+
+\section*{Cifras medidas (las dos GPU de este portátil; detalle y método en docs/05 y docs/08)}
+\begin{longtable}{@{}p{7.2cm}p{4.2cm}p{4.2cm}@{}}
+ & \textbf{Intel UHD (TGL GT1)} & \textbf{RTX 3050 Laptop}\\\hline
+Copia sostenida & 32.3 GB/s & 169.9 GB/s\\
+fp32 FMA sostenido & 457 GFLOP/s & 5925 GFLOP/s\\
+fp64 FMA sostenido & no disponible & 99.1 GFLOP/s\\
+\emph{Scan} \texttt{u32} (tráfico $3N$) & 28.7 GB/s (77\,\% de la copia) & 160 GB/s (104\,\%; efectivo $2N$: 106 GB/s)\\
+Histograma de 256 casillas & 33.7 GB/s & 166.3 GB/s\\
+\emph{Scan} afín $2\times2$ doble & no disponible & 383 Mmapas/s\\
+FFT $2^{24}$, error relativo L2 & $1.7\cdot10^{-7}$ (f32) & $1.7\cdot10^{-7}$ (f32), $3.2\cdot10^{-16}$ (f64)\\
+FFT f32, $2^{20}$ puntos (tiempo por $2^{23}$ puntos en total) & 42.6 ms (20 GFLOP/s) & 10.5 ms (80 GFLOP/s)\\
+Latencia envío$\to$anillo, p50 / p99 (256 muestras) & 174 / 277 \textmu s & 84 / 380 \textmu s\\
+\end{longtable}
+
+\section*{Limitaciones conocidas (honestas)}
+\begin{itemize}
+  \item \emph{Scan}: la meta de 70\,\% se cumple ya en las dos GPU tras coalescer las cargas (Intel 43\,\%$\to$77\,\%, RTX 73\,\%$\to$104\,\% contado, 69\,\% efectivo); ver docs/10.
+  \item \textbf{Cola de latencia en la RTX}: causa hallada (docs/10): la GPU se reparte con el compositor y la espera sufre cortes de hasta $\approx10$~ms. Con periodos de 1.33~ms un anillo de 8~ms pierde de 28 a 49 periodos de 1500; \textbf{uno de 16~ms (12 periodos) no perdió ninguno en 4 de 4 ejecuciones}. Use \texttt{suggest\_ring\_periods}. La prioridad global de cola (\texttt{DeviceRequirements::queue\_priority}) la rechazan ambas GPU sin privilegios.
+  \item La parte de doble precisión (matemática de 64 bits, \emph{scan} afín, FFT f64) se ha verificado en \textbf{una sola GPU} (la Intel no tiene fp64).
+  \item Una sola cola de Vulkan; sin reutilización de memoria transitoria entre grafos; sin \texttt{trim()} de bloques vacíos; la FFT usa pasadas radix-4 por memoria global (de 1.7 a 1.9 veces más rápida que la radix-2, medido); sigue a 3.7--17 veces del suelo de una lectura y una escritura (sin versión por memoria compartida).
+  \item Linux solamente por ahora (Windows y Android: más adelante, ya aislado por capas).
+\end{itemize}
+\end{document}

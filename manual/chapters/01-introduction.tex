@@ -1,0 +1,35 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Introduction}\label{ch:intro}
+
+vk\_compute is a reusable software library that lets a program run general-purpose calculations on the \abbr{GPU}{graphics processing unit} (the graphics card) through the Vulkan interface \parencite{khronos2024}. It does compute only: it never draws anything. It was created on 2026-12-16 by Nerio as a building block for other projects. Its first consumer is musicAudioCreator, an audio synthesizer whose goal is a master of ``infinite quality,'' but the library is deliberately not shaped around audio: the same pieces serve image processing, video, simulation, machine-learning inference, and fast Fourier transforms (FFT) and convolution. Today the font engine (\texttt{vulkan\_font\_engine}) and the Manito animation application also use it, the engine for exact glyph coverage and Manito through a Vulkan device that it shares with its own renderer.
+
+\section{What It Gives a Program}
+
+A program that links vk\_compute can:
+
+\begin{itemize}
+  \item discover the GPUs in the computer and what each one can do (for example, whether it supports 64-bit floating-point numbers), and pick the best one for a job;
+  \item create buffers and images in GPU memory and copy data to and from them;
+  \item run its own compute kernels, written in GLSL and delivered as SPIR-V, or use the ready-made blocks: prefix sum (scan), reduction, histogram, FFT, convolution, and a tiled matrix product kernel;
+  \item describe a chain of kernels as a graph and let the library insert only the memory barriers that are really needed;
+  \item render audio-sized periods in real time into a ring that a consumer thread reads without calling Vulkan at all;
+  \item include in its own shaders the library's exact 64-bit integer arithmetic, double-double arithmetic, counter-based random numbers and sine and cosine of a 64-bit phase;
+  \item do all of this from C++ or from plain C.
+\end{itemize}
+
+\section{Design Rules}
+
+\begin{description}
+  \item[No external libraries.] The only outside things are the Vulkan header files (needed when building), the system Vulkan loader (opened at run time with \texttt{dlopen}, so there is no link-time dependency) and the \texttt{glslc} shader compiler (needed when building). There is no memory-allocator library, no loader helper and no test framework; everything else is written in the project.
+  \item[Efficiency in every use case.] A convenience that costs speed in the hot path is wrong; the raw layer remains available. Every performance claim in the project documents comes from a measurement.
+  \item[Honesty about hardware.] The library never lowers quality silently. When a device cannot do something, the library returns an \emph{advisory}: a stable code, numbers and an English sentence that the application may show to the user.
+  \item[Exactness where mathematics allows.] It has its own 64-bit math (double-double arithmetic, exact integer phase), and a strict precision mode that makes results reproducible bit by bit on one device.
+\end{description}
+
+\section{License and Status}
+
+The library is released under the GNU Affero General Public License, version 3 \parencite{fsf2007}, using the SPDX tag \texttt{AGPL-3.0-only} in every source file. This is version 1.0.0. It is tested on the two GPUs of the author's laptop: an Intel UHD Graphics (integrated, without 64-bit floats) and an NVIDIA GeForce RTX 3050 Laptop GPU (with them). The repository now has a remote on GitHub, given by the author on 2026-12-24.
+
+\section{How This Manual Is Organized}
+
+Chapter~\ref{ch:architecture} describes the layers and the way memory and synchronization work. Chapter~\ref{ch:api} is the reference of the public interface, checked against the headers. Chapter~\ref{ch:building} explains how to build, install and run the tests. Chapter~\ref{ch:catalogue} lists every registered test with its oracle and its last result, and the measuring tools. Chapter~\ref{ch:decisions} records the decisions and the limits, among them why there is exactly one copy of the library for all projects. Chapter~\ref{ch:formal} presents the Lean theorems about the arithmetic of the shaders, and Chapter~\ref{ch:changelog} is the changelog.

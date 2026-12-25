@@ -1,0 +1,86 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{Pruebas y medidas}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Principios}
+\begin{itemize}
+  \item \textbf{Se mide, no se supone.} Toda afirmación de precisión, error o rendimiento lleva una cifra producida por una prueba o por \texttt{vkc\_bench} y anotada aquí.
+  \item \textbf{Oráculo en CPU para cada kernel}: una implementación simple y obviamente correcta (con \texttt{long double} cuando se mide precisión) contra la cual se compara la GPU. El oráculo es herramienta de pruebas, no un camino del producto.
+  \item Programas \texttt{assert()} sin marco, un archivo por área en \texttt{tests/}, ejecutados por \texttt{ninja check}. Las pruebas de GPU \textbf{se omiten} (salen con 0 y un mensaje) si no hay dispositivo adecuado, y se repiten por dispositivo con \texttt{VKC\_DEVICE=0,1}.
+\end{itemize}
+
+\section*{Clases de tolerancia}
+\begin{longtable}{@{}p{3.4cm}p{12cm}@{}}
+Exacta & Enteros, copias, \emph{fill}, suma y producto exactamente redondeados en un orden fijo: igualdad de bits con el oráculo.\\
+Acotada en ULP & Funciones propias (\texttt{sincos}, \texttt{exp}, \texttt{log}): error máximo en ULP y error absoluto, registrados; igualdad de bits \emph{entre dispositivos}.\\
+Cota teórica & FFT, \emph{scan} de reales con reordenación: el error debe estar bajo $c\,\log_2 n\,\varepsilon$ con $c$ fijada en la prueba.\\
+Estadística & Aleatorios, histogramas: pruebas de uniformidad con semilla fija.\\
+\end{longtable}
+
+\section*{Tipos de prueba}
+\begin{itemize}
+  \item \textbf{Unitarias sin GPU} (asignador, solucionador de barreras, selección de variantes, cargador sin Vulkan): corren en cualquier máquina.
+  \item \textbf{De GPU}: ida y vuelta de memoria, \emph{dispatch}, grafos, kernels de la biblioteca de bloques.
+  \item \textbf{Aleatorias reproducibles}: tamaños, rangos y dependencias generados con semilla fija; imprimir la semilla al fallar.
+  \item \textbf{Carreras y estrés}: repetir miles de veces los kernels con sincronización; muchas asignaciones concurrentes; \texttt{ASan} y \texttt{UBSan} (preajustes de CMake); capa de validación de Vulkan en depuración (\texttt{VKC\_VALIDATE=1}) sin errores ni avisos.
+  \item \textbf{Pérdida de dispositivo}: simular \texttt{DEVICE\_LOST} (inyección de fallos) y comprobar que no hay cuelgues ni fugas.
+\end{itemize}
+
+\section*{Protocolo de mediciones (\texttt{vkc\_bench})}
+\begin{itemize}
+  \item En corriente alterna y con el portátil en modo de alto rendimiento; anotar el estado.
+  \item Calentamiento previo (los relojes de la GPU suben tras reposo); \textbf{medición sostenida de al menos 60~s} para cifras de rendimiento (una ráfaga corta engaña por \emph{boost} y luego hay estrangulamiento térmico).
+  \item Informar mediana y percentil 99, no la media; repetir en las dos GPU; guardar CSV y JSON en \texttt{bench\_out/} (ignorado por git) y resumir en una tabla aquí con fecha, dispositivo, controlador y versión.
+  \item Cada cifra debe poder repetirse: anotar la orden exacta.
+\end{itemize}
+
+\section*{Resultados registrados}
+\emph{Orden}: \texttt{./build/linux\_release/vkc\_bench --out bench\_out} (compilación \texttt{linux-release}, 2026-12-16T20:30:02Z, corriente alterna conectada, batería al 91\,\%, ventanas de 1~s, 60~s por cifra principal y 10~s por secundaria). Cada cifra es la \textbf{mediana} de las ventanas; «primera/última» detecta estrangulamiento (en esta corrida no apareció: la diferencia fue de 1 a 2\,\%). \textbf{Matiz}: durante los primeros minutos (Intel) compilé los sombreadores de V6 en la misma máquina; el efecto esperado es pequeño pero no está descartado. Los archivos completos (\texttt{bench\_out/*.json} y \texttt{.csv}) no se versionan.
+
+\begin{longtable}{@{}p{4.4cm}p{3.3cm}p{3.6cm}p{4.3cm}@{}}
+\textbf{Medida} & \textbf{Intel UHD (TGL GT1)} & \textbf{RTX 3050 Laptop} & \textbf{Qué significa}\\\hline
+Doble precisión (\emph{fma}) & \emph{no existe} & 99.1~GFLOP/s & 1/60 de simple; ver nota\\
+Simple precisión (\emph{fma}) & 457~GFLOP/s & 5\,925~GFLOP/s & \\
+Entero de 64 bits (mul+suma) & 23.6~Gop/s & 819~Gop/s & \\
+Copia en memoria del dispositivo & 32.3~GB/s & 169.9~GB/s & lectura+escritura contadas\\
+Solo lectura / solo escritura & 37.7 / 30.1~GB/s & 172.4 / 167.4~GB/s & \\
+Lectura de memoria visible por la CPU & 35.8~GB/s & 155.8~GB/s & \texttt{Unified} da lo mismo\\
+\texttt{Device::upload} / \texttt{download} & 4.5 / 5.3~GB/s & 6.8 / 6.5~GB/s & por \emph{staging}, bloqueante\\
+Escritura de la CPU en memoria mapeada & 15.8~GB/s & 9.0~GB/s & \\
+Memoria compartida (cuenta 8~B/iter.) & 168~GB/s & 1\,791~GB/s & toda la GPU\\
+Reducción de subgrupo & 1.04~Gop/s & 7.9~Gop/s & subgrupo de 32\\
+\emph{Scan} ingenuo de 256 & 12.3~GB/s & 99.4~GB/s & 38\,\% / 59\,\% de la copia\\
+Latencia \texttt{run} (envío a valla) & 33.3~$\mu$s (p99 79) & 22.7~$\mu$s (p99 41) & mediana y p99\\
+Latencia \emph{replay} de grafo & 31.6~$\mu$s (p99 65) & 19.9~$\mu$s (p99 40) & \\
+\emph{Dispatch} encadenado con barrera & 1.15~$\mu$s & 1.16~$\mu$s & por \emph{dispatch}\\
+\emph{Dispatch} independiente & 0.50~$\mu$s & 0.25~$\mu$s & sin barreras\\
+\end{longtable}
+
+\textbf{Precisión real} (resultado de la GPU contra el redondeo correcto de la CPU, sobre $2^{20}$ entradas aleatorias; \texttt{ulp} de diferencia máxima):
+\begin{longtable}{@{}p{3.2cm}p{3cm}p{3.4cm}p{5.4cm}@{}}
+\textbf{Operación} & \textbf{Intel (simple)} & \textbf{RTX 3050 (simple / doble)} & \textbf{Lectura}\\\hline
+suma, producto & 0 & 0 / 0 & exactamente redondeadas\\
+\emph{fma} & \textbf{1} (8.2\,\% difieren) & 0 / 0 & \textbf{en la Intel el \emph{fma} de 32 bits no es fusionado}\\
+división & 2 & 2 / 0 & \\
+raíz cuadrada & 1 & 1 / 0 & \\
+\end{longtable}
+
+\textbf{Conclusiones que cambian el diseño.}
+\begin{enumerate}
+  \item La RTX 3050 hace en doble precisión \textbf{99~GFLOP/s}: es ya un valor muy bajo (1/60 de simple). El plan de musicAudioCreator (osciladores exactos por GPU) debe estimar su coste con esta cifra, no con la de simple precisión.
+  \item La Intel \textbf{no tiene doble precisión} y su \emph{fma} de simple precisión \textbf{no está fusionado} (la especificación de Vulkan solo exige «producto seguido de suma» para 32 bits). Cualquier algoritmo que dependa de \emph{fma} exacto (error-libre de productos, doble-doble por \emph{fma}) solo vale en doble precisión; una variante portable de doble-doble en simple precisión debe usar la partición de Dekker, sin \emph{fma}.
+  \item En doble precisión de la RTX 3050 suma, producto, \emph{fma}, división y raíz salieron \textbf{exactas} (0~ulp) sobre $2^{20}$ casos; es una medida, no una garantía de la especificación.
+  \item Latencia de envío 20 a 33~$\mu$s: cabe cómodamente un bloque de audio de 1~ms, pero la cola de p99 (40 a 80~$\mu$s) es lo que V9 debe vigilar.
+\end{enumerate}
+
+
+\section*{Nota sobre Vulkan por software (decisión del autor, mensaje 39: no se instala)}
+Mesa trae un controlador de CPU (\emph{lavapipe}) que ejecutaría los mismos kernels sin GPU; \textbf{en esta máquina solo está su definición de 32 bits} (\texttt{lvp\_icd.i686.json}), que no sirve. El autor decidió \textbf{no} instalarlo: se prueba en el hardware real (dos GPU distintas ya dan dos implementaciones independientes). Si algún día se instalase, serviría para pruebas en máquinas sin GPU y como respaldo lento \emph{con el mismo código}: no se mantiene una segunda ruta de cálculo.
+
+\end{document}

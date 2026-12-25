@@ -1,0 +1,5 @@
+name = "vkc_proofs"
+defaultTargets = ["VkcProofs"]
+
+[[lean_lib]]
+name = "VkcProofs"

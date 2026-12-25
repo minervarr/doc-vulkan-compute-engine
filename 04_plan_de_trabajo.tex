@@ -1,0 +1,43 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{Plan de trabajo}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Cómo trabajar}
+Un hito a la vez, en orden. Antes de cada hito, explicar al autor qué se hará (se puede resumir). Cada hito termina con: pruebas verdes, medida registrada si toca rendimiento o precisión,
+documentos al día y una línea en \texttt{docs/08\_registro.tex}. Si un hito cambia el diseño, se actualiza \texttt{docs/02} \emph{antes} que el código.
+
+\section*{Hitos}
+\begin{longtable}{@{}p{0.9cm}p{4.2cm}p{10.6cm}@{}}
+\textbf{H} & \textbf{Qué} & \textbf{Se acepta cuando}\\\hline
+V0 & Esqueleto (\emph{hecho}) & Compila, \texttt{check} pasa, la tubería GLSL$\to$SPIR-V$\to$C++ está probada con \texttt{fill\_u32}.\\
+V1 & Cargador, \texttt{Context}, \texttt{Capabilities}, \texttt{vkc\_info} (\emph{hecho}) & \texttt{vkc\_info} lista las dos GPU de esta máquina con los mismos datos que \texttt{vulkaninfo} (doble precisión, enteros de 64 bits, subgrupos, \emph{float controls}, memoria, colas); salida legible y en JSON; las pruebas se omiten con mensaje si no hay Vulkan; \texttt{Unavailable} limpio sin cargador.\\
+V2 & \texttt{Device}, colas, asignador, \texttt{Buffer}, \emph{staging} (\emph{hecho}) & Ida y vuelta de datos aleatorios en todos los tamaños y clases de memoria (ver \texttt{docs/05}); prueba de estrés del asignador (miles de asignaciones y liberaciones, fragmentación acotada); camino de memoria unificada sin copias; presupuesto.\\
+V3 & \texttt{Kernel}, pipelines, caché en disco, \texttt{run()} inmediato (\emph{hecho}) & \texttt{fill\_u32} corre en la GPU y coincide con el oráculo; constantes de especialización y de empuje; camino BDA y camino de descriptores; la caché de pipelines se guarda y se reutiliza (segunda creación medida más rápida).\\
+V4 & \texttt{Stream}, \texttt{Graph}, \texttt{Ticket}, barreras (\emph{hecho}) & Cadenas de dependencias aleatorias iguales al oráculo; las barreras emitidas son las mínimas en casos conocidos; ramas independientes en paralelo; reproducción de grafos sin asignar.\\
+V5 & \texttt{vkc\_bench} (\emph{hecho}; \emph{es el hito M0 de musicAudioCreator}) & Mide por dispositivo: latencia de \emph{dispatch} y de envío; ancho de banda (local, unificada, subida, bajada); rendimiento de \emph{fma} en simple, doble y entero de 64 bits; memoria compartida; subgrupos; \emph{scan} ingenuo. Sondeo de precisión: error real de suma, producto, \emph{fma}, división, raíz en doble precisión. Protocolo sostenido (ver \texttt{docs/05}). Resultados en \texttt{bench\_out/} y un resumen en \texttt{docs/05}.\\
+V6 & \texttt{math64.glsl} y \texttt{random.glsl} (\emph{hecho}) & \texttt{sincos} sobre fase en vueltas de 64 bits, \texttt{exp}, \texttt{log}, doble-doble y enteros anchos, solo con suma, producto y \emph{fma}; error frente a \texttt{long double} medido y registrado; \textbf{mismos bits en las dos GPU}.\\
+V7 & Reducción, \emph{scan} genérico, histograma (\emph{hecho}; meta de 70\,\% cumplida en la RTX, no en la Intel) & \emph{Scan} con operación afín $2\times2$ en doble precisión igual al oráculo secuencial; rendimiento medido contra el ancho de banda (meta $\ge 70\,\%$); sin condiciones de carrera (repetir miles de veces).\\
+V8 & FFT y convolución (\emph{hecho}) & FFT de $2^{n}$ hasta $2^{24}$, simple y doble, por lotes, con error dentro de la cota teórica frente a una DFT ingenua; convolución por bloques solapados igual a la directa.\\
+V9 & Camino de baja latencia; imágenes; teselas (\emph{hecho}) & Percentiles de latencia envío$\to$completado medidos; anillo de salida sin asignaciones; prueba de que un hilo \emph{simulado} de audio nunca llama a Vulkan; soporte de imágenes de almacenamiento; producto de matrices por teselas (comprueba la generalidad); uso básico de dos dispositivos.\\
+V10 & ABI en C, empaquetado, manual, validación como submódulo (\emph{hecho}) & \texttt{vkc.h} completo y probado desde un programa en C; \texttt{add\_subdirectory} desde un proyecto de ejemplo en \texttt{examples/} (\emph{sin} tocar musicAudioCreator); manual en \texttt{.tex}; versión 1.0.\\
+\end{longtable}
+
+\section*{Lo que musicAudioCreator necesita, y cuándo}
+\begin{longtable}{@{}p{4.6cm}p{11.1cm}@{}}
+\textbf{Su hito} & \textbf{Qué le debe esta biblioteca}\\\hline
+M0 (mediciones) & V5.\\
+M2 (servicio Vulkan mínimo con avisos) & V1 a V4: dispositivo, avisos con cifras, un \emph{dispatch} comprobado.\\
+M3 (osciladores exactos) & V6 (\texttt{sincos} sobre fase en vueltas, enteros anchos) y V7 (reducción).\\
+M4 (filtros) & V7: \emph{scan} afín $2\times2$ en doble precisión.\\
+M5 (exportar a 1:1 o mejor) & V4 y V5: grafos reproducibles y mediciones sostenidas.\\
+Tiempo real (futuro) & V9.\\
+Reverberación (etapa 2) & V8.\\
+\end{longtable}
+
+\end{document}

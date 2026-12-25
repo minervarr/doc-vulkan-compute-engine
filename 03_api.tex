@@ -1,0 +1,52 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry,longtable,array,fancyvrb}
+\geometry{margin=2.2cm}
+\title{API (esbozo)}
+\date{2026-12-16}
+\begin{document}\maketitle
+
+\section*{Cómo se usa (esbozo; las cabeceras de \texttt{include/vkc/} son el esqueleto)}
+\begin{Verbatim}[fontsize=\small,frame=single]
+// 1. Contexto y dispositivo, con avisos honestos
+auto ctx = vkc::Context::create();                    // dlopen de libvulkan, sin enlace
+vkc::DeviceRequirements need;  need.need_fp64 = true;  need.need_int64 = true;
+std::vector<vkc::Advisory> avisos;
+auto dev = ctx.value()->create_device(need, &avisos); // elige la RTX; avisos explican cada concesion
+
+// 2. Memoria
+auto in  = dev->create_buffer({.size = n * 8, .memory = vkc::MemoryKind::Upload,   .debug_name = "in"});
+auto out = dev->create_buffer({.size = n * 8, .memory = vkc::MemoryKind::Readback, .debug_name = "out"});
+
+// 3. Kernel con variantes (SPIR-V embebido); la biblioteca elige la mejor elegible
+vkc::KernelSet scan{"scan_affine2", { /* variante fp64+subgrupo, variante doble-doble */ }};
+auto k = dev->create_kernel(scan, vkc::Precision::Strict, &avisos);
+
+// 4. Grafo grabado una vez, reproducido por bloque
+vkc::Graph g;
+g.dispatch(*k, {n / 64, 1, 1}).reads(*in).writes(*out).push(params);
+auto replay = dev->compile(g);                        // barreras minimas inferidas
+vkc::Stream s = dev->create_stream(vkc::StreamPriority::Normal);
+vkc::Ticket t = s.submit(replay, new_params);         // no bloquea
+while (!s.done(t)) { /* hacer otra cosa */ }
+\end{Verbatim}
+
+\section*{Reglas de la API}
+\begin{itemize}
+  \item Nombres en inglés, \texttt{snake\_case} para funciones y \texttt{CamelCase} para tipos (como las cabeceras actuales).
+  \item Toda función que puede fallar devuelve \texttt{Status} o \texttt{Result<T>}; sin excepciones.
+  \item Toda opción \emph{con costo} es explícita (\texttt{Precision::Strict}, \texttt{MemoryKind}); lo que no se pide no se paga.
+  \item Cada objeto expone su manejador crudo (\texttt{raw\_handle()}), para el \emph{escape hatch} de L0.
+  \item La ABI en C (\texttt{vkc.h}) refleja la API con manejadores opacos y se estabiliza al llegar a la versión 1.0.
+\end{itemize}
+
+\section*{Tres escenarios que el diseño debe servir sin cambios}
+\begin{enumerate}
+  \item \textbf{Síntesis por bloques} (musicAudioCreator): un grafo por bloque, reproducido a razón 1:1 o mejor; fase entera exacta; \emph{scan} afín para filtros; resultados en un anillo \texttt{Readback}.
+  \item \textbf{Filtro de imagen o vídeo}: una imagen grande en memoria unificada, \emph{dispatch} 2D, precisión simple (\texttt{Fast}), latencia de cuadro baja con prioridad.
+  \item \textbf{Simulación o inferencia}: decenas de pasadas encadenadas en un grafo, memoria transitoria con \emph{aliasing}, barreras mínimas, reproducción por paso de tiempo.
+\end{enumerate}
+
+\end{document}
