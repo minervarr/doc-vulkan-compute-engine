@@ -20,7 +20,7 @@ A C++20 compiler, CMake 3.22 or newer, Ninja, the Vulkan header files (on Arch L
 The project is split in three sibling repositories (\texttt{src\_VkCompute}, \texttt{test\_VkCompute}, \texttt{doc\_VkCompute}). From the folder that contains the three, configure from the test repository; it finds the engine and the documentation as siblings (override with \texttt{-DVKC\_SRC\_DIR=} and \texttt{-DVKC\_DOC\_DIR=}):
 
 \begin{verbatim}
-cd test_VkCompute
+cd test-vulkan-compute-engine
 cmake --preset linux-debug
 ninja -C build/linux_debug check
 \end{verbatim}
