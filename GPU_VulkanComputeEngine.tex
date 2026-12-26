@@ -28,4 +28,22 @@ Convolver geometry (sizes, hop, block count) & NOT VIABLE & A handful of integer
 \section{Result}
 Convolver::create at $m=2^{20}$: RTX 424 ms to 82 ms; Intel 484 ms to 151 ms.
 Only the integer index structure of the symmetry is proved; the trigonometric identities and the float rounding equality are checked by twiddle\_test.
+\section{Classification of Every Calculation}
+Each row is a calculation of the audit with its file and line. Intensity is the arithmetic per byte moved; the copy rates are those measured above.
+\begin{apatable}{Calculation-Level Classification}{tab:l}
+\footnotesize
+\begin{tabular}{@{}p{4.0cm}p{3.0cm}p{2.2cm}p{5.4cm}@{}}\toprule
+\textbf{Where} & \textbf{Calculation} & \textbf{Class} & \textbf{Justification} \\ \midrule
+\texttt{src/\allowbreak{}blocks.cc:273-285} & \texttt{upload\_\allowbreak{}twiddles} & NOT VIABLE & GPU: needs fp64 and sincos, absent on Intel and not bit-identical. CPU octant symmetry implemented: $\times 7$. \\
+\texttt{src/\allowbreak{}blocks.cc:289-296} & \texttt{fft\_\allowbreak{}steps} & NOT VIABLE & A handful of integer operations. \\
+\texttt{src/\allowbreak{}blocks.cc:300} & \texttt{step\_\allowbreak{}push} & NOT VIABLE & One scalar. \\
+\texttt{src/\allowbreak{}blocks.cc:411-414} & Convolver block size and hop & NOT VIABLE & Integer scalars, proved. \\
+\texttt{src/\allowbreak{}blocks.cc:436} & block count & NOT VIABLE & Integer scalar, proved. \\
+\texttt{include/\allowbreak{}vkc/\allowbreak{}blocks.hh:15-16; shaders scan\_\allowbreak{}*.comp} & \texttt{SumU32}, \texttt{AffineF64} operators & ALREADY ON GPU & Scan operators in shaders. \\
+\texttt{shaders/\allowbreak{}kernels/\allowbreak{}hist\_\allowbreak{}u32.comp:19} & histogram bin & ALREADY ON GPU & Histogram kernel. \\
+\texttt{shaders/\allowbreak{}kernels/\allowbreak{}fft\_\allowbreak{}*.comp} & FFT passes, complex multiply & ALREADY ON GPU & FFT butterflies. \\
+\texttt{src/\allowbreak{}device.cc, graph.cc, range\_\allowbreak{}allocator.hh} & buffers, ranges & NOT VIABLE & Vulkan wrapper. \\
+\bottomrule
+\end{tabular}
+\end{apatable}
 \end{document}
