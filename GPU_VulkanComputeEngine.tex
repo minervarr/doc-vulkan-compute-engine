@@ -19,7 +19,7 @@ We walked the source of vulkan\_compute\_engine (the matching src repository) an
 \footnotesize
 \begin{tabular}{@{}p{3.6cm}p{2.6cm}p{8.4cm}@{}}\toprule
 \textbf{Calculation} & \textbf{Verdict} & \textbf{Reason (measured)} \\ \midrule
-Twiddle table (blocks.cc upload\_twiddles) & NOT VIABLE on GPU; CPU formula accepted & Long double sincos; octant symmetry on the CPU: 200.3 ms to 27.1 ms at $2^{22}$. Integer index structure proved in Lean (octIdx). \\
+Twiddle table (blocks.cc upload\_twiddles) & GPU built and REJECTED; CPU formula accepted & A float32 GPU table with exact octant reduction takes 2.4 ms (RTX) and 8.2 ms (Intel) at $2^{22}$ with the download, against 202 ms for the long double loop, but only 0.8 to 12 percent of its entries equal the CPU table (max 44 ulp RTX, 577 ulp Intel for |value| > 0.1; max absolute error 3.8e-7 and 3.4e-5), so FFT output would change. The CPU octant symmetry gives identical entries: 200.3 ms to 27.1 ms. Integer index structure proved in Lean (octIdx). \\
 FFT passes, scan, histogram & Already on GPU & Existing kernels. \\
 Convolver geometry (sizes, hop, block count) & NOT VIABLE & A handful of integer operations, proved. \\
 \bottomrule
