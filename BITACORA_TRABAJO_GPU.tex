@@ -1,0 +1,51 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+\DocumentMetadata{lang=en}
+\documentclass[mode=man,lang=en,floats=intext]{apa7x}
+\usepackage{fvextra}
+\title{Work Log of the 2026-12-26 Session: vulkan\_compute\_engine}
+\shorttitle{Work log vulkan\_compute\_engine}
+\author{Nerio Alvaro Valdez Arroyo}
+\affiliation{Minervarr}
+\authornote{disclosures={No conflict of interest. The work was done with the help of an AI assistant (Claude); every claim below was checked by running the code on an Intel UHD (TGL GT1) and an NVIDIA RTX 3050 Laptop GPU.}}
+\keywords{work log, Lean 4, Vulkan, optimization}
+\begin{abstract}
+Lean 4 proofs of scan associativity, FFT size and the twiddle octant index structure; the twiddle table by octant symmetry with a double first octant and a midpoint guard (x15, 17.2 million entries identical); Convolver::create at $m=2^{20}$ from 424 to 51 ms (RTX 3050) and from 484 to 97 ms (Intel UHD); a GPU twiddle table measured and rejected (not identical, up to 577 ulp).
+\end{abstract}
+\begin{document}
+\maketitle
+\section{Where Things Are}
+The engine lives in three repositories: src-vulkan-compute-engine (the essential code), test-vulkan-compute-engine (tests, Lean proofs, benchmarks, optional GPU components) and doc-vulkan-compute-engine (this repository: documents). In this repository: GPU\_*.tex is the GPU viability report (APA 7); GPU\_INVENTARIO.csv lists every function of the engine with file, line and class; AUDITORIA\_*.tex is the mathematical audit; manual/ is the engine manual with its test catalogue.
+\section{Repository src-vulkan-compute-engine}
+\subsection{Commits of the session}
+\begin{apatable}{Commits of src-vulkan-compute-engine}{tab:src}
+\footnotesize
+\begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
+\textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\bottomrule
+\end{tabular}
+\end{apatable}
+\section{Repository test-vulkan-compute-engine}
+\subsection{Commits of the session}
+\begin{apatable}{Commits of test-vulkan-compute-engine}{tab:test}
+\footnotesize
+\begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
+\textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\bottomrule
+\end{tabular}
+\end{apatable}
+\section{Repository doc-vulkan-compute-engine}
+\subsection{Commits of the session}
+\begin{apatable}{Commits of doc-vulkan-compute-engine}{tab:doc}
+\footnotesize
+\begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
+\textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\bottomrule
+\end{tabular}
+\end{apatable}
+\section{How to Reproduce}
+Build and run from a build directory under /home/nerio/pkg\_t30 (never in /tmp): \texttt{cmake -S test-vulkan-compute-engine -B build \&\& cmake --build build \&\& ctest --test-dir build}. The optional GPU tests need the sibling src-vulkan-compute-engine and glslc (or slangc for the font engine); they skip with exit code 77 without a Vulkan device. The Lean proofs are in test-vulkan-compute-engine/lean (\texttt{lake build}); they contain no sorry.
+\section{What Is Proved and What Is Not}
+Proved: statements about exact models (integers, bit-vectors, lists), stated in the comments of each Lean file. Not proved: IEEE-754 behaviour of the real float code, that each C++ or shader equals its Lean model (the tests compare them on the inputs listed in the test catalogue), driver behaviour, and any device other than the two tested.
+\section{Decisions}
+An optimization is kept only when its output is bit-identical to the original (or its error is declared) and the total time, copies included, is measurably lower; otherwise it is reverted and declared in the report. GPU paths are optional and the CPU path is always the fallback. The pointers of the applications that embed these engines were not changed: the applications pin engine versions on purpose and each would have to be built and tested first.
+\end{document}
