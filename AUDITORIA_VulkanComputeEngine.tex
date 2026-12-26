@@ -1,0 +1,252 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Generated from the audit data of the engine; edit the .tex freely afterwards.
+\DocumentMetadata{lang=en}
+\documentclass[mode=man,lang=en,floats=intext]{apa7x}
+\addbibresource{refs.bib}
+\usepackage{fvextra}
+\fvset{fontsize=\scriptsize,breaklines=true,breakanywhere=true}
+
+\title{Mathematical Audit of vulkan\_compute\_engine: Scan Operators, FFT Passes and Convolver Geometry}
+\shorttitle{Audit of vulkan\_compute\_engine}
+\author{Nerio Alvaro Valdez Arroyo}
+\affiliation{Minervarr}
+\authornote{disclosures={No conflict of interest. Audit, proofs and measurements were produced with the help of an AI assistant (Claude) and checked by running the code on one machine (Linux x86-64, see Method).}, correspondence={Nerio Alvaro Valdez Arroyo, Minervarr.}}
+\keywords{parallel scan, associativity, FFT, convolution, twiddle factors, formal verification, Lean 4}
+\begin{abstract}
+We audited the host-side arithmetic of vulkan\_compute\_engine (src-vulkan-compute-engine) and the algebra on which its GPU blocks depend. The engine already had Lean proofs of its 64-bit integer routines and of a random generator. We added a Lean 4 model of the two operators of the parallel scan (addition modulo 2\textasciicircum{}32 and composition of 2x2 affine maps), the histogram bin index, the passes of one FFT and the geometry of the overlap-save Convolver. We proved that composition is associative with an identity and not commutative, that the FFT radices multiply to exactly 2\textasciicircum{}L, that the Convolver block size is a power of two, at least 4m, minimal, and that its limit of m = 2\textasciicircum{}20 kernel taps is exact, and that the block count covers the output and is the smallest that does. A C++ test compares the host code with the model on every kernel length from 1 to 2\textasciicircum{}20 and checks 1,114,483 twiddle factors bit for bit. The GPU kernels were not verified by this work. The one optimisation tried, computing sine and cosine of the same angle with one call, produced identical tables and no speed-up (x1.00 for tables of 2\textasciicircum{}16 to 2\textasciicircum{}24 entries), so it was not applied to the engine. The engine source is unchanged.
+\end{abstract}
+\begin{document}
+\maketitle
+vulkan\_compute\_engine runs general computations on Vulkan. Its host code is small; the arithmetic that matters runs in compute shaders. This report audits what can be audited without a proof of the GPU itself: the algebra that makes the parallel algorithms correct, and the host formulas that size their buffers.
+\section{Method}
+The files audited are src/blocks.cc, include/vkc/blocks.hh and shaders/kernels of src-vulkan-compute-engine. The existing proofs in doc-vulkan-compute-engine/proofs (789 lines) were rebuilt. A new Lean 4 file (version 4.37.1; de Moura \& Ullrich, 2021), test-vulkan-compute-engine/lean/ComputeProofs.lean, models the parts they do not cover. Floating-point behaviour of the GPU is outside the model. The test tests/blocks\_math\_test.cc needs no GPU. Timings are the best of five runs on 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz, g++ (GCC) 16.2.1 20261122, one thread. The 17 tests of the repository pass, of which those needing a GPU ran on the Intel integrated device of this machine.
+\section{Results}
+\subsection{Audit of the calculations}
+Table~\ref{tab:audit} lists the calculations found, with findings.
+\begin{apatable}{Calculations Found in vulkan\_compute\_engine}{tab:audit}
+  \footnotesize
+  \begin{tabular}{@{}p{4.3cm}p{3.3cm}p{1.9cm}p{5.4cm}@{}}\toprule
+  \textbf{Where} & \textbf{Calculation} & \textbf{Kind} & \textbf{Risk or finding} \\ \midrule
+  \texttt{src/\allowbreak{}blocks.cc:273-285} & \texttt{upload\_\allowbreak{}twiddles} & Own, long double & tw[m] = exp(-2 pi i m / n) computed in long double and rounded once: correctly rounded to float or double in practice, |w|\textasciicircum{}2 - 1 <= 2.2e-16. w\textasciicircum{}(n/4) has a real part of -2.5e-20, not exactly 0, because the angle 2 pi m / n is itself rounded; harmless but not exact. The result depends on the host long double (80 bits on x86, 64 or 128 elsewhere). \\
+  \texttt{src/\allowbreak{}blocks.cc:289-296} & \texttt{fft\_\allowbreak{}steps} & Own & floor(L/2) radix-4 passes and one radix-2 if L is odd; radices multiply to 2\textasciicircum{}L (proved). \\
+  \texttt{src/\allowbreak{}blocks.cc:300} & \texttt{step\_\allowbreak{}push} & Own & Inverse scale 1/n as float: not exact for non power-of-two n; for n = 2\textasciicircum{}k it is exact. \\
+  \texttt{src/\allowbreak{}blocks.cc:411-414} & Convolver block size and hop & Own, integer & n = smallest 2048 * 2\textasciicircum{}j >= 4m, hop = n - (m - 1) >= 3m + 1; the limit m = 2\textasciicircum{}20 is exact (proved). 4 * m is computed in size\_t: no overflow for any accepted m. \\
+  \texttt{src/\allowbreak{}blocks.cc:436} & block count & Own, integer & ceil((lx + m - 1) / hop); covers the output and is minimal (proved). The sum lx + m - 1 + hop - 1 could wrap for lx near 2\textasciicircum{}64; the buffer-size check rejects such sizes first. \\
+  \texttt{include/\allowbreak{}vkc/\allowbreak{}blocks.hh:15-16; shaders scan\_\allowbreak{}*.comp} & \texttt{SumU32}, \texttt{AffineF64} operators & Own, on the GPU & Addition modulo 2\textasciicircum{}32 is associative and commutative (proved). Composition of affine maps is associative over exact numbers (proved) but not over doubles, which is why the scan fixes the association (documented by the engine); not commutative (proved). \\
+  \texttt{shaders/\allowbreak{}kernels/\allowbreak{}hist\_\allowbreak{}u32.comp:19} & histogram bin & Own, on the GPU & (v >> shift) \& (BINS - 1) is always < BINS (proved). A shift of 32 or more is undefined in GLSL; the host does not check it. \\
+  \texttt{shaders/\allowbreak{}kernels/\allowbreak{}fft\_\allowbreak{}*.comp} & FFT passes, complex multiply & Own, on the GPU & Float and double butterflies; accuracy is measured by the engine's own test against long double. Not verified here. \\
+  \texttt{src/\allowbreak{}device.cc, graph.cc, range\_\allowbreak{}allocator.hh} & buffers, ranges & Wrapper over Vulkan; own allocator & Allocator covered by the engine's byte-map test. \\
+  \bottomrule
+  \end{tabular}
+  \tablenote{Line numbers refer to the source unchanged by this work.}
+\end{apatable}
+\subsection{Formal verification}
+Table~\ref{tab:proofs} lists the theorems of ComputeProofs.lean (Appendix~\ref{app:lean0}). All compile without \texttt{sorry} and use only the standard axioms (propext, Classical.choice, Quot.sound); no \texttt{bv\_\allowbreak{}decide}.
+\begin{apatable}{Statements Proved in Lean 4 for vulkan\_compute\_engine}{tab:proofs}
+  \footnotesize
+  \begin{tabular}{@{}p{3.8cm}p{7.6cm}p{3.2cm}@{}}\toprule
+  \textbf{Theorem} & \textbf{Statement} & \textbf{Status} \\ \midrule
+  \texttt{sum\_\allowbreak{}assoc}, \texttt{sum\_\allowbreak{}comm}, \texttt{sum\_\allowbreak{}id} & Addition on 32-bit words is associative, commutative and has identity 0. & Proved \\
+  \texttt{compose\_\allowbreak{}assoc}, \texttt{compose\_\allowbreak{}id\_\allowbreak{}left}, \texttt{compose\_\allowbreak{}id\_\allowbreak{}right} & Composition of 2x2 affine maps over the integers is associative with an identity. & Proved \\
+  \texttt{compose\_\allowbreak{}not\_\allowbreak{}comm} & Composition is not commutative. & Proved (witness) \\
+  \texttt{hist\_\allowbreak{}bin\_\allowbreak{}lt} & (v >> s) \& (2\textasciicircum{}k - 1) < 2\textasciicircum{}k. & Proved \\
+  \texttt{fft\_\allowbreak{}radix\_\allowbreak{}product}, \texttt{fft\_\allowbreak{}pass\_\allowbreak{}count} & 4\textasciicircum{}(L/2) * 2\textasciicircum{}(L mod 2) = 2\textasciicircum{}L, and the number of passes is ceil(L/2). & Proved \\
+  \texttt{fftSize\_\allowbreak{}ge}, \texttt{fftSize\_\allowbreak{}form}, \texttt{fftSize\_\allowbreak{}minimal}, \texttt{fftSize\_\allowbreak{}covers} & The Convolver block size is 2048 * 2\textasciicircum{}j, at least 4m, no larger than needed, and the 30-step loop reaches it for every m up to 2\textasciicircum{}20. & Proved \\
+  \texttt{fftSize\_\allowbreak{}limit\_\allowbreak{}exact} & m = 2\textasciicircum{}20 gives 2\textasciicircum{}22 points and m = 2\textasciicircum{}20 + 1 gives 2\textasciicircum{}23 (rejected), so the error message is exact. & Proved (\texttt{decide +kernel}) \\
+  \texttt{hop\_\allowbreak{}lower\_\allowbreak{}bound}, \texttt{blocks\_\allowbreak{}cover}, \texttt{blocks\_\allowbreak{}tight} & hop >= 3m + 1; the block count covers the output and no smaller count does. & Proved \\
+  \bottomrule
+  \end{tabular}
+  \tablenote{Not proved: IEEE-754 behaviour of the double composition (it is not associative; the engine fixes the association); the GPU kernels; the accuracy of the FFT; that the C++ equals the model.}
+\end{apatable}
+\subsection{Link between the model and the code}
+The C++ test evaluates the host formulas on every kernel length from 1 to 2\textasciicircum{}20 and checks the properties the model proves (power of two, at least 4m, minimal, hop bound), compares them with the values printed by the Lean model, checks that the radices of fft\_steps multiply to 2\textasciicircum{}L for every L up to 26, and compares the twiddle tables bit for bit for every entry of every n = 2\textasciicircum{}1 to 2\textasciicircum{}20 and for six sizes that are not powers of two (1,114,483 entries, both precisions). All 17 tests of the repository pass.
+\subsection{Optimisation with identical results}
+The twiddle table is computed with a call to cosl and another to sinl of the same angle. glibc offers sincosl, which shares the argument reduction and returned the same bits in every case tested. It was timed as in Table~\ref{tab:bench} and gave no improvement: the cost is the 80-bit trigonometric evaluation itself, not the reduction. The change is therefore not applied: src-vulkan-compute-engine is unchanged, and the candidate is kept in the test repository as evidence.
+\begin{apatable}{Measured Effect of the Optimisation}{tab:bench}
+  \footnotesize
+  \begin{tabular}{@{}p{3.4cm}p{3cm}p{3cm}p{2.4cm}@{}}\toprule
+  \textbf{Table size} & \textbf{Original (ms)} & \textbf{sincosl (ms)} & \textbf{Ratio} \\ \midrule
+  2\textasciicircum{}16 & 3.1 & 3.1 & 1.00 \\
+  2\textasciicircum{}20 & 50.1 & 49.7 & 1.01 \\
+  2\textasciicircum{}22 & 199.4 & 199.3 & 1.00 \\
+  2\textasciicircum{}24 & 798.1 & 798.6 & 1.00 \\
+  \bottomrule
+  \end{tabular}
+  \tablenote{Best of five runs, float tables, -O2, one thread. Program: tests/blocks\_math\_bench.cc (not a ctest).}
+\end{apatable}
+\section{Discussion}
+The host code of the compute engine is small and correct for the quantities proved: block sizes, hops and block counts are exact, and the scan operators have the algebra a parallel scan needs. The honest limit of this work is the GPU: the kernels, the accuracy of the FFT and the double-precision association were not verified here. The one optimisation tried did not help and was not applied, as the acceptance rule requires. Open points for the author: the shift of the histogram is not validated on the host, and the long double used for the twiddles makes the tables depend on the host architecture.
+\printreferences
+\appendix
+\section{ComputeProofs.lean}
+\label{app:lean0}
+\begin{Verbatim}
+/-
+  ComputeProofs -- a Lean 4 model of the arithmetic of vulkan_compute_engine's L2 blocks that the
+  existing VkcProofs (doc-vulkan-compute-engine/proofs) do not cover:
+    * the monoids behind Scan/Reduce: `SumU32` (addition modulo 2^32) and `AffineF64` (composition of 2x2
+      affine maps) -- a parallel scan is correct only if the operation is associative;
+    * the Histogram bin index `(v >> shift) & (bins - 1)`;
+    * the passes of one FFT (`fft_steps`);
+    * the geometry of the Convolver (`conv_fft_size`, `conv_hop`, `conv_max_blocks`).
+  PROVED: statements about this model (exact integers). NOT PROVED: that float64 composition is associative
+  (it is not: that is why Scan fixes the association), the GPU kernels, or that the C++ equals the model --
+  tests/blocks_math_test.cc compares the host code with the model's values.
+-/
+import Std.Tactic.BVDecide
+
+namespace ComputeProofs
+
+/-! ## SumU32: a commutative monoid on BitVec 32 -/
+
+theorem sum_assoc (a b c : BitVec 32) : (a + b) + c = a + (b + c) := BitVec.add_assoc a b c
+theorem sum_comm (a b : BitVec 32) : a + b = b + a := BitVec.add_comm a b
+theorem sum_id (a : BitVec 32) : a + 0 = a := BitVec.add_zero a
+
+/-! ## AffineF64: composition of 2x2 affine maps x -> A x + b (exact model over Int) -/
+
+structure Aff where
+  a00 : Int
+  a01 : Int
+  a10 : Int
+  a11 : Int
+  b0 : Int
+  b1 : Int
+deriving DecidableEq
+
+/-- "earlier then later": `compose f g` applies f first, then g. -/
+def compose (f g : Aff) : Aff :=
+  { a00 := g.a00 * f.a00 + g.a01 * f.a10, a01 := g.a00 * f.a01 + g.a01 * f.a11
+    a10 := g.a10 * f.a00 + g.a11 * f.a10, a11 := g.a10 * f.a01 + g.a11 * f.a11
+    b0 := g.a00 * f.b0 + g.a01 * f.b1 + g.b0, b1 := g.a10 * f.b0 + g.a11 * f.b1 + g.b1 }
+
+def idAff : Aff := { a00 := 1, a01 := 0, a10 := 0, a11 := 1, b0 := 0, b1 := 0 }
+
+/-- The operation of the scan is associative, so any grouping of a parallel scan gives the same maps. -/
+theorem compose_assoc (f g h : Aff) : compose (compose f g) h = compose f (compose g h) := by
+  cases f; cases g; cases h
+  simp only [compose, Aff.mk.injEq]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> grind
+
+theorem compose_id_left (f : Aff) : compose idAff f = f := by
+  cases f; simp only [compose, idAff, Aff.mk.injEq]; refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> grind
+theorem compose_id_right (f : Aff) : compose f idAff = f := by
+  cases f; simp only [compose, idAff, Aff.mk.injEq]; refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> grind
+
+/-- It is NOT commutative: order matters (a filter's steps cannot be shuffled). -/
+theorem compose_not_comm : ∃ f g : Aff, compose f g ≠ compose g f :=
+  ⟨{ a00 := 1, a01 := 1, a10 := 0, a11 := 1, b0 := 0, b1 := 0 },
+   { a00 := 1, a01 := 0, a10 := 1, a11 := 1, b0 := 0, b1 := 0 }, by decide⟩
+
+/-! ## Histogram -/
+
+/-- Bin index of value v: `(v >> shift) & (bins - 1)` with `bins = 2^k`; always a valid bin. -/
+theorem hist_bin_lt (v shift k : Nat) : (v >>> shift) &&& (2 ^ k - 1) < 2 ^ k := by
+  have h : 2 ^ k - 1 < 2 ^ k := Nat.sub_lt (Nat.two_pow_pos k) (by decide)
+  exact Nat.lt_of_le_of_lt Nat.and_le_right h
+
+/-! ## FFT passes -/
+
+/-- The passes of one FFT of 2^L points: floor(L/2) radix-4 passes and (L mod 2) radix-2 passes. -/
+def r4Count (L : Nat) : Nat := L / 2
+def r2Count (L : Nat) : Nat := L % 2
+
+/-- Their radices multiply to exactly 2^L: the passes together perform the whole transform. -/
+theorem fft_radix_product (L : Nat) : 4 ^ r4Count L * 2 ^ r2Count L = 2 ^ L := by
+  unfold r4Count r2Count
+  rw [show (4 : Nat) = 2 ^ 2 by decide, ← Nat.pow_mul, ← Nat.pow_add]
+  congr 1
+  omega
+
+/-- The passes never exceed ceil(L/2): at most half the memory traffic of radix 2. -/
+theorem fft_pass_count (L : Nat) : r4Count L + r2Count L = (L + 1) / 2 := by
+  unfold r4Count r2Count; omega
+
+/-! ## Convolver geometry -/
+
+/-- `n = 2048; while (n < 4m) n <<= 1` with fuel (each doubling is one step; 30 steps cover all size_t m of interest). -/
+def fftSize (m : Nat) : Nat → Nat → Nat
+  | n, 0 => n
+  | n, f + 1 => if n < 4 * m then fftSize m (2 * n) f else n
+
+theorem fftSize_ge (m : Nat) : ∀ f n, 4 * m ≤ n * 2 ^ f → 4 * m ≤ fftSize m n f := by
+  intro f
+  induction f with
+  | zero => intro n h; simpa [fftSize] using h
+  | succ f ih =>
+    intro n h
+    unfold fftSize
+    split
+    · apply ih
+      have e : n * 2 ^ (f + 1) = 2 * n * 2 ^ f := by
+        rw [Nat.pow_succ, Nat.mul_comm (2 ^ f) 2, ← Nat.mul_assoc, Nat.mul_comm n 2]
+      rw [e] at h; exact h
+    · omega
+
+/-- The block size is 2048 * 2^j for some j (a power of two, at least 2048). -/
+theorem fftSize_form (m : Nat) : ∀ f n, ∃ j, fftSize m n f = n * 2 ^ j := by
+  intro f
+  induction f with
+  | zero => intro n; exact ⟨0, by simp [fftSize]⟩
+  | succ f ih =>
+    intro n
+    unfold fftSize
+    split
+    · obtain ⟨j, hj⟩ := ih (2 * n); exact ⟨j + 1, by rw [hj, Nat.pow_succ, Nat.mul_comm (2 ^ j) 2, ← Nat.mul_assoc, Nat.mul_comm 2 n]⟩
+    · exact ⟨0, by simp⟩
+
+/-- Minimal: if the loop moved at all, the previous size was too small (so no larger size than needed). -/
+theorem fftSize_minimal (m : Nat) : ∀ f n, n ≥ 2048 → fftSize m n f > n → fftSize m n f / 2 < 4 * m := by
+  intro f
+  induction f with
+  | zero => intro n _ h; simp [fftSize] at h
+  | succ f ih =>
+    intro n hn h
+    unfold fftSize at h ⊢
+    by_cases hlt : n < 4 * m
+    · simp only [hlt, if_true] at h ⊢
+      by_cases hmore : fftSize m (2 * n) f > 2 * n
+      · exact ih (2 * n) (by omega) hmore
+      · have : fftSize m (2 * n) f = 2 * n := by
+          obtain ⟨j, hj⟩ := fftSize_form m f (2 * n)
+          -- result >= 2n and not > 2n  =>  = 2n
+          have hge : 2 * n ≤ fftSize m (2 * n) f := by rw [hj]; exact Nat.le_mul_of_pos_right _ (Nat.two_pow_pos j)
+          omega
+        rw [this]; omega
+    · simp [hlt] at h
+
+/-- The 30-step loop reaches n >= 4m for every m up to 2^20 (so the size check `n <= 2^22` is reached). -/
+theorem fftSize_covers (m : Nat) (hm : m ≤ 2 ^ 20) : 4 * m ≤ fftSize m 2048 30 := by
+  apply fftSize_ge; have : 2 ^ 30 * 2048 = 2 ^ 41 := by decide
+  have h2 : 4 * m ≤ 2 ^ 22 := by omega
+  have h3 : 2 ^ 22 ≤ 2048 * 2 ^ 30 := by decide
+  omega
+
+/-- A kernel of m <= 2^20 taps fits one block of at most 2^22 points, and any longer kernel does not: the error
+    message "kernel too long for one FFT block (m > 2^20)" is exact. -/
+theorem fftSize_limit_exact : fftSize (2 ^ 20) 2048 30 = 2 ^ 22 ∧ fftSize (2 ^ 20 + 1) 2048 30 = 2 ^ 23 := by decide +kernel
+
+/-- Samples produced per block: hop = n - (m - 1) >= 3m + 1, so it is positive and the overlap is at most a third. -/
+theorem hop_lower_bound (m n : Nat) (hm : 1 ≤ m) (hn : 4 * m ≤ n) : 3 * m + 1 ≤ n - (m - 1) := by omega
+
+/-- ceil((a + hop - 1) / hop) blocks of `hop` samples cover `a` samples. -/
+theorem blocks_cover (a hop : Nat) (h : 0 < hop) : a ≤ ((a + hop - 1) / hop) * hop := by
+  have h1 := Nat.div_add_mod (a + hop - 1) hop
+  have h2 := Nat.mod_lt (a + hop - 1) h
+  rw [Nat.mul_comm] at h1
+  omega
+
+/-- ... and one block fewer would not: the count is the smallest that covers. -/
+theorem blocks_tight (a hop : Nat) (h : 0 < hop) : ((a + hop - 1) / hop) * hop < a + hop := by
+  have h1 := Nat.div_add_mod (a + hop - 1) hop
+  have h2 := Nat.mod_lt (a + hop - 1) h
+  rw [Nat.mul_comm] at h1
+  omega
+
+end ComputeProofs
+
+#print axioms ComputeProofs.compose_assoc
+#print axioms ComputeProofs.fftSize_minimal
+#print axioms ComputeProofs.fftSize_limit_exact
+\end{Verbatim}
+\end{document}
