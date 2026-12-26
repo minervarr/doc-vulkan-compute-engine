@@ -21,27 +21,87 @@ The engine lives in three repositories: src-vulkan-compute-engine (the essential
 \footnotesize
 \begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
 \textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\texttt{820112f} & 2026-12-26 & Single-precision twiddle table by octant symmetry (same bits, 7x faster; Convolver::create 3-5x faster) \\
+\texttt{c1268cb} & 2026-12-26 & Twiddle table: first octant via double with a midpoint guard, identical entries, x15 (Convolver::create 2\textasciicircum{}20: 51 ms RTX, 97 ms Intel) \\
 \bottomrule
 \end{tabular}
 \end{apatable}
+\subsection{Files added}
+\begin{itemize}
+\item \texttt{src/\allowbreak{}twiddle.hh}
+\end{itemize}
+\subsection{Files changed}
+\begin{itemize}
+\item \texttt{src/\allowbreak{}blocks.cc}
+\end{itemize}
 \section{Repository test-vulkan-compute-engine}
 \subsection{Commits of the session}
 \begin{apatable}{Commits of test-vulkan-compute-engine}{tab:test}
 \footnotesize
 \begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
 \textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\texttt{ef696e9} & 2026-12-26 & Lean model of scan operators, FFT passes and Convolver geometry; blocks\_math\_test; rejected sincosl benchmark \\
+\texttt{6db3f81} & 2026-12-26 & twiddle\_test, benchmarks, Lean index lemmas for the octant symmetry \\
+\texttt{08caed3} & 2026-12-26 & Compute: GPU twiddle table measured and rejected (not identical), bench and report \\
 \bottomrule
 \end{tabular}
 \end{apatable}
+\subsection{Files added}
+\begin{itemize}
+\item \texttt{lean/\allowbreak{}.gitignore}
+\item \texttt{lean/\allowbreak{}ComputeProofs.lean}
+\item \texttt{lean/\allowbreak{}Vectors.lean}
+\item \texttt{lean/\allowbreak{}lake-manifest.json}
+\item \texttt{lean/\allowbreak{}lakefile.toml}
+\item \texttt{lean/\allowbreak{}lean-toolchain}
+\item \texttt{tests/\allowbreak{}blocks\_math.hh}
+\item \texttt{tests/\allowbreak{}blocks\_math\_bench.cc}
+\item \texttt{tests/\allowbreak{}blocks\_math\_test.cc}
+\item \texttt{tests/\allowbreak{}blocks\_math\_vectors.inc}
+\item \texttt{tests/\allowbreak{}conv\_create\_bench.cc}
+\item \texttt{tests/\allowbreak{}gpu\_twiddle/\allowbreak{}twiddle\_f32.comp}
+\item \texttt{tests/\allowbreak{}gpu\_twiddle/\allowbreak{}twiddle\_gpu\_bench.cc}
+\item \texttt{tests/\allowbreak{}twiddle\_bench.cc}
+\item \texttt{tests/\allowbreak{}twiddle\_test.cc}
+\end{itemize}
+\subsection{Files changed}
+\begin{itemize}
+\item \texttt{CMakeLists.txt}
+\end{itemize}
 \section{Repository doc-vulkan-compute-engine}
 \subsection{Commits of the session}
 \begin{apatable}{Commits of doc-vulkan-compute-engine}{tab:doc}
 \footnotesize
 \begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
 \textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\texttt{6e28dce} & 2026-12-26 & APA 7 audit report; test catalogue entry for blocks\_math\_test \\
+\texttt{b8b2825} & 2026-12-26 & Test catalogue entry for twiddle\_test \\
+\texttt{9c73040} & 2026-12-26 & GPU viability report (APA 7) \\
+\texttt{b63a693} & 2026-12-26 & GPU report: calculation-level classification with file and line, byte-map proxy benchmark, epub verdict corrected \\
+\texttt{c6fc380} & 2026-12-26 & Epub GPU Latin-1 decoder by prefix scan: Lean position formula, bit-exact gpu\_latin1\_test, benchmark on both GPUs \\
+\texttt{419b767} & 2026-12-26 & Canvas GPU resampler: byte-exact gpu\_resample\_test, Lean rounding proof, report and catalogue \\
+\texttt{e49d10f} & 2026-12-26 & GPU inventory: every function of the engine with file, line and class; report section \\
+\texttt{b1ac43e} & 2026-12-26 & Compute: GPU twiddle table measured and rejected (not identical), bench and report \\
+\texttt{dfd0f9d} & 2026-12-26 & GPU inventory: 280 more loop functions reviewed by hand; EQ variants reclassified \\
+\texttt{d89743a} & 2026-12-26 & Twiddle table: first octant via double with a midpoint guard, identical entries, x15 (Convolver::create 2\textasciicircum{}20: 51 ms RTX, 97 ms Intel) \\
+\texttt{a8f3411} & 2026-12-26 & GPU inventory: 122 scalar arithmetic helpers reviewed by hand (582 functions reviewed in all) \\
+\texttt{f553475} & 2026-12-26 & Work log of the 2026-12-26 session: commits, files, tests, proofs, decisions \\
 \bottomrule
 \end{tabular}
 \end{apatable}
+\subsection{Files added}
+\begin{itemize}
+\item \texttt{AUDITORIA\_VulkanComputeEngine.tex}
+\item \texttt{BITACORA\_TRABAJO\_GPU.tex}
+\item \texttt{GPU\_INVENTARIO.csv}
+\item \texttt{GPU\_VIABILIDAD\_GLOBAL.tex}
+\item \texttt{GPU\_VulkanComputeEngine.tex}
+\item \texttt{refs.bib}
+\end{itemize}
+\subsection{Files changed}
+\begin{itemize}
+\item \texttt{manual/\allowbreak{}chapters/\allowbreak{}05-test-catalogue.tex}
+\end{itemize}
 \section{How to Reproduce}
 Build and run from a build directory under /home/nerio/pkg\_t30 (never in /tmp): \texttt{cmake -S test-vulkan-compute-engine -B build \&\& cmake --build build \&\& ctest --test-dir build}. The optional GPU tests need the sibling src-vulkan-compute-engine and glslc (or slangc for the font engine); they skip with exit code 77 without a Vulkan device. The Lean proofs are in test-vulkan-compute-engine/lean (\texttt{lake build}); they contain no sorry.
 \section{What Is Proved and What Is Not}
