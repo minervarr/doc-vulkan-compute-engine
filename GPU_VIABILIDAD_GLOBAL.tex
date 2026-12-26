@@ -1,0 +1,40 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+\DocumentMetadata{lang=en}
+\documentclass[mode=man,lang=en,floats=intext]{apa7x}
+\usepackage{fvextra}
+\title{GPU Viability of the Six Engines: Measured Verdicts}
+\shorttitle{GPU viability of six engines}
+\author{Nerio Alvaro Valdez Arroyo}
+\affiliation{Minervarr}
+\authornote{disclosures={No conflict of interest. Measurements and proofs were produced with the help of an AI assistant (Claude) and checked by running the code on an Intel UHD (TGL GT1) and an NVIDIA RTX 3050 Laptop GPU.}}
+\keywords{GPU, Vulkan, viability, Amdahl, Lean 4}
+\begin{abstract}
+We analysed the calculations of six engines (archive, audio, epub, Vulkan canvas, Vulkan compute, Vulkan font) for the GPU, measured the CPU time of each candidate on this machine, and implemented only what survived. Of six engines, two produced GPU artefacts: the font engine's exact rasterizer is now byte-identical to its CPU model through integer formulas proved in Lean, and the audio dither has a proved jump-ahead formula and a bit-exact shader that wins only on the discrete GPU at large sizes. The other four have no viable GPU candidate; the compute engine gained a CPU formula instead. Everything is bit-identical to the originals or declared.
+\end{abstract}
+\begin{document}
+\maketitle
+\section{Method}
+Hardware: an Intel UHD (TGL GT1, integrated, no fp64, fma not fused) and an NVIDIA RTX 3050 Laptop GPU. Measured: upload 8.13 and 2.43 GB/s, download 6.33 and 2.3 GB/s, 32-bit float fma 5743 and 359 GFLOP/s, 64-bit integer multiply-add 792 and 25 Gop/s (RTX and Intel). The hardware float division differs from the CPU in 20 to 30 percent of operand pairs and the square root by one unit in the last place in 17 percent; addition, multiplication and fma on the RTX agree exactly. These facts rule out any GPU version that must reproduce a CPU division bit for bit unless it uses integer arithmetic.
+
+A candidate is accepted only if (1) the CPU time exceeds the copy time at a typical size, (2) a formula is proved in Lean 4 without sorry, (3) the GPU output is identical to the original or the error is declared, and (4) the total time including copies is measurably lower. Otherwise it is reverted and declared.
+\section{Verdict by Engine}
+\begin{apatable}{Six-Engine Verdict}{tab:g}
+\footnotesize
+\begin{tabular}{@{}p{2.6cm}p{3.6cm}p{3.1cm}p{4.0cm}@{}}\toprule
+\textbf{Engine} & \textbf{Best candidate} & \textbf{GPU verdict} & \textbf{Evidence} \\ \midrule
+archive & MD5, CRC-32 & Not viable & CPU 20--68 GB/s above the bus; MD5 on short strings \\
+audio & TPDF dither jump-ahead & Viable, bit-exact, not integrated & 2.43 M samples identical; RTX wins from $2^{16}$, Intel only at $2^{24}$ \\
+epub & Latin-1 decode & Not viable & 1.2 GB/s, no intensity \\
+Vulkan canvas & colour conversion & Not viable & already on the GPU where it matters \\
+Vulkan compute & twiddle table & GPU not viable; CPU formula $\times 7$ & 17.2 M entries identical; Convolver::create $\times 5.1$ RTX, $\times 3.2$ Intel \\
+Vulkan font & exact rasterizer & Viable; made byte-exact & 0 of 33.8 M pixels differ (before 4128 and 3724); proofs for division and sqrt predicate \\
+\bottomrule
+\end{tabular}
+\end{apatable}
+\section{What Is Proved and What Is Not}
+Proved in Lean 4 without sorry: the jump-ahead of the audio generator for any sample index (integer model); the nearest-mantissa property of the small division for every pair up to 1024; the square-root predicate for $k\le 1024$; the integer index structure of the twiddle symmetry. Not proved: IEEE-754 behaviour of the real float code, the equality between each Lean model and its shader or C++, the general soft float division (3.46 million pairs tested, 0 differences), and the behaviour on devices other than the two tested. The parity path needs shaderInt64 and falls back to the earlier kernels without it; subnormal, infinite and NaN operands use the hardware division.
+\section{Cost of Exactness in the Font Engine}
+The integer formulas add GPU time: between 17 and 32 percent on the Intel GPU and between 0 and 86 percent on the RTX (noisy medians over three runs of cached curves). The host decides, by enabling shaderInt64.
+\section{Pending for the Author}
+The submodule pointers of the applications that embed the changed src repositories were not updated. The archive, epub and canvas Lean proofs use bv\_decide while the audio proof checker forbids it.
+\end{document}

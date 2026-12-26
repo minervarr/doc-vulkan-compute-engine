@@ -1,0 +1,31 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+\DocumentMetadata{lang=en}
+\documentclass[mode=man,lang=en,floats=intext]{apa7x}
+\usepackage{fvextra}
+\title{GPU Viability of vulkan\_compute\_engine}
+\shorttitle{GPU viability of vulkan\_compute\_engine}
+\author{Nerio Alvaro Valdez Arroyo}
+\affiliation{Minervarr}
+\authornote{disclosures={No conflict of interest. Measurements and proofs were produced with the help of an AI assistant (Claude) and checked by running the code on an Intel UHD (TGL GT1) and an NVIDIA RTX 3050 Laptop GPU.}}
+\keywords{GPU, Vulkan, viability, Amdahl, Lean 4}
+\begin{abstract}
+vulkan\_compute\_engine runs on the GPU already; the question is which of its host calculations should. The FFT twiddle table was computed in long double on the CPU. A GPU version would need double precision and sincos, which the integrated GPU lacks and which would not be bit-identical. The CPU formula that exploits octant symmetry gives identical float entries (17,233,782 compared) and a speed-up of 7 on the table and 5.1 (RTX) and 3.2 (Intel) on Convolver::create at $m=2^{20}$.
+\end{abstract}
+\begin{document}
+\maketitle
+We walked the source of vulkan\_compute\_engine (the matching src repository) and classified each calculation. Arithmetic intensity, data dependencies, typical input size and copy cost decide: the machine measures 8.1 GB/s upload and 6.3 GB/s download on the RTX and 2.4 and 2.3 GB/s on the Intel GPU, so a calculation that the CPU does faster than these rates cannot win.
+\section{Viability}
+\begin{apatable}{Candidates and Verdict}{tab:c}
+\footnotesize
+\begin{tabular}{@{}p{3.6cm}p{2.6cm}p{8.4cm}@{}}\toprule
+\textbf{Calculation} & \textbf{Verdict} & \textbf{Reason (measured)} \\ \midrule
+Twiddle table (blocks.cc upload\_twiddles) & NOT VIABLE on GPU; CPU formula accepted & Long double sincos; octant symmetry on the CPU: 200.3 ms to 27.1 ms at $2^{22}$. Integer index structure proved in Lean (octIdx). \\
+FFT passes, scan, histogram & Already on GPU & Existing kernels. \\
+Convolver geometry (sizes, hop, block count) & NOT VIABLE & A handful of integer operations, proved. \\
+\bottomrule
+\end{tabular}
+\end{apatable}
+\section{Result}
+Convolver::create at $m=2^{20}$: RTX 424 ms to 82 ms; Intel 484 ms to 151 ms.
+Only the integer index structure of the symmetry is proved; the trigonometric identities and the float rounding equality are checked by twiddle\_test.
+\end{document}
