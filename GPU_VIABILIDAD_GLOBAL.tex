@@ -26,7 +26,7 @@ archive & MD5, CRC-32 & Not viable & CPU 20--68 GB/s above the bus; MD5 on short
 audio & TPDF dither jump-ahead & Viable, bit-exact, not integrated & 2.43 M samples identical; RTX wins from $2^{16}$, Intel only at $2^{24}$ \\
 epub & Latin-1 decode & Viable by scan; built, bit-exact, optional & 8.9 M bytes identical; RTX $\times 2$ at 16 MB, loses below 1 MB and on Intel \\
 Vulkan canvas & image resample (resampleRGBA) & Viable; built, bit-exact, optional & 2.16 M bytes identical; GPU $5\times$ to $25\times$ faster with copies \\
-Vulkan compute & twiddle table & GPU not viable; CPU formula $\times 7$ & 17.2 M entries identical; Convolver::create $\times 5.1$ RTX, $\times 3.2$ Intel \\
+Vulkan compute & twiddle table & GPU not viable; CPU formula $\times 15$ & 17.2 M entries identical; Convolver::create $\times 8.4$ RTX, $\times 5.0$ Intel \\
 Vulkan font & exact rasterizer & Viable; made byte-exact & 0 of 33.8 M pixels differ (before 4128 and 3724); proofs for division and sqrt predicate \\
 \bottomrule
 \end{tabular}
