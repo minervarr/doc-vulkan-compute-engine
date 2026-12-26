@@ -1,14 +1,14 @@
 # CLAUDE.md
 
 > SPLIT LAYOUT (2026-12-25, pilot). vk_compute is now three sibling repositories, none inside another:
-> `src-vulkan-compute-engine` (engine only: CMake, cmake modules, headers, sources, shaders, LICENSE),
-> `test-vulkan-compute-engine` (tests, examples, tools, benchmarks, top-level CMakeLists that builds and registers all tests),
-> `doc-vulkan-compute-engine` (this one: .tex docs, manual, Lean proofs, baselines, this CLAUDE.md).
-> Build and test: `cd ../test-vulkan-compute-engine && cmake --preset linux-debug && ninja -C build/linux_debug check`.
+> `src_VkCompute` (engine only: CMake, cmake modules, headers, sources, shaders, LICENSE),
+> `test_VkCompute` (tests, examples, tools, benchmarks, top-level CMakeLists that builds and registers all tests),
+> `doc_VkCompute` (this one: .tex docs, manual, Lean proofs, baselines, this CLAUDE.md).
+> Build and test: `cd ../test_VkCompute && cmake --preset linux-debug && ninja -C build/linux_debug check`.
 > The paths below that say `docs/`, `tests/`, `tools/`, `examples/` are the OLD single-repo paths: `docs/*` is
 > now the root of this repo (`manual/`, `baseline/`, `0N_*.tex`), `proofs/` is here, `tests/ tools/ examples/` are in
-> test-vulkan-compute-engine, `src/ include/ shaders/ cmake/ LICENSE` are in src-vulkan-compute-engine. Variables: `VKC_SRC_DIR`, `VKC_DOC_DIR`.
-> This file lives here because the author's workflow needs it; src-vulkan-compute-engine stays minimal on purpose.
+> test_VkCompute, `src/ include/ shaders/ cmake/ LICENSE` are in src_VkCompute. Variables: `VKC_SRC_DIR`, `VKC_DOC_DIR`.
+> This file lives here because the author's workflow needs it; src_VkCompute stays minimal on purpose.
 
 Project: **vk_compute**, a reusable general-purpose GPU compute library on Vulkan (compute only, no
 graphics), written from scratch in C++ with no external libraries. Author: Nerio. Created 2026-12-16.
